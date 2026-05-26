@@ -356,8 +356,7 @@ impl<'v> Evaluator<'v> {
             "split" => {
                 let s = args.get(0).ok_or("split requires 2 arguments")?.to_string();
                 let delim = args.get(1).ok_or("split requires a delimiter")?.to_string();
-                let parts: Vec<Value> =
-                    s.split(&delim).map(|p| Value::Str(p.to_string().into())).collect();
+                let parts = s.split(&delim).map(|p| Value::Str(p.to_string().into())).collect();
                 Ok(Value::List(parts))
             }
             "contains" => {
@@ -500,7 +499,7 @@ impl<'v> Evaluator<'v> {
                     .map_err(|_| format!("Cannot convert '{s}' to number"))
             }
             "to_str" | "string" => Ok(Value::Str(
-                args.first().cloned().unwrap_or(Value::Nil).to_string().into(),
+                args.first().unwrap_or(&Value::Nil).to_string().into(),
             )),
             "floor" => {
                 let n = args
