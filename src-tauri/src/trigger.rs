@@ -164,7 +164,7 @@ impl TriggerManager {
             let trigger = triggers
                 .iter_mut()
                 .find(|t| t.id == id)
-                .ok_or_else(|| "Trigger not found".to_string())?;
+                .ok_or(Cow::Borrowed("Trigger not found"))?;
 
             if let Some(v) = trigger_text { trigger.trigger_text = v; }
             if let Some(v) = replacement { trigger.replacement = v; }
@@ -235,7 +235,7 @@ impl TriggerManager {
             let gv = global_vars
                 .iter_mut()
                 .find(|g| g.id == id)
-                .ok_or_else(|| "Global variable not found".to_string())?;
+                .ok_or(Cow::Borrowed("Global variable not found"))?;
 
             if let Some(v) = name { gv.name = v; }
             if let Some(v) = script { gv.script = v; }

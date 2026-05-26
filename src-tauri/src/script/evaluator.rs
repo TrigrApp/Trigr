@@ -598,24 +598,24 @@ impl<'v> Evaluator<'v> {
                 Some(Value::List(items)) => items
                     .first()
                     .cloned()
-                    .ok_or_else(|| "Empty list".into()),
+                    .ok_or(Cow::Borrowed("Empty list")),
                 Some(Value::Str(s)) => s
                     .chars()
                     .next()
                     .map(|c| Value::Str(c.to_string().into()))
-                    .ok_or_else(|| "Empty string".into()),
+                    .ok_or(Cow::Borrowed("Empty string")),
                 _ => Err("first requires a list or string".into()),
             },
             "last" => match args.first() {
                 Some(Value::List(items)) => items
                     .last()
                     .cloned()
-                    .ok_or_else(|| "Empty list".into()),
+                    .ok_or(Cow::Borrowed("Empty list")),
                 Some(Value::Str(s)) => s
                     .chars()
                     .last()
                     .map(|c| Value::Str(c.to_string().into()))
-                    .ok_or_else(|| "Empty string".into()),
+                    .ok_or("Empty string".into()),
                 _ => Err("last requires a list or string".into()),
             },
             "map" => {
@@ -713,15 +713,15 @@ impl<'v> Evaluator<'v> {
             "now" => {
                 let fmt = args
                     .first()
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "%Y-%m-%d %H:%M:%S".to_string());
+                    .map(|v| Cow::Owned(v.to_string()))
+                    .unwrap_or(Cow::Borrowed("%Y-%m-%d %H:%M:%S"));
                 Ok(Value::Str(chrono::Local::now().format(&fmt).to_string().into()))
             }
             "today" => {
                 let fmt = args
                     .first()
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "%Y-%m-%d".to_string());
+                    .map(|v| Cow::Owned(v.to_string()))
+                    .unwrap_or(Cow::Borrowed("%Y-%m-%d"));
                 Ok(Value::Str(chrono::Local::now().format(&fmt).to_string().into()))
             }
             "date_add" => {
