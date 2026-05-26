@@ -277,7 +277,7 @@ impl TriggerManager {
 
     pub fn resolve_replacement_with_args(&self, trigger: &Trigger, args: &[String]) -> String {
         let mut result = trigger.replacement.to_string();
-        let mut var_values: HashMap<String, String> = HashMap::new();
+        let mut var_values = HashMap::new();
 
         let global_vars = self.get_enabled_global_vars();
         for gv in &global_vars {
