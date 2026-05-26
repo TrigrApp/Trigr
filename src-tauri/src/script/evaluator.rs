@@ -294,7 +294,7 @@ impl<'v> Evaluator<'v> {
                 .env
                 .get(name)
                 .cloned()
-                .unwrap_or(Value::Str(format!("{{{{{name}}}}}").into()))),
+                .unwrap_or_else(|| Value::Str(format!("{{{{{name}}}}}").into()))),
         }
     }
 
