@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::{BufReader, BufWriter}, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fmt::Write, fs::{self, File}, io::{BufReader, BufWriter}, path::PathBuf, sync::{Arc, RwLock}};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -320,7 +320,7 @@ fn resolve_trill_expressions(
                 let trimmed = expr.trim();
                 let val = evaluate_script_with_args(trimmed, context, args);
                 if val == "{{script error}}" {
-                    result.push_str(&format!("{{{{{expr}}}}}"));
+                    write!(&mut result, "{{{{{expr}}}}}").unwrap();
                 } else {
                     result.push_str(&val);
                 }
