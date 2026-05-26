@@ -311,14 +311,13 @@ impl<'t> Parser<'t> {
         }
 
         if self.match_token(&TokenKind::Number) {
-            let lexeme = self.tokens[self.pos - 1].lexeme.clone();
+            let lexeme = &*self.tokens[self.pos - 1].lexeme;
             let n = lexeme.parse().map_err(|e| format!("Invalid number: {e}"))?;
             return Ok(Expr::Literal(Value::Num(n)));
         }
 
         if self.check(&TokenKind::String) {
-            let s = self.advance().lexeme.clone();
-            return Ok(Expr::Literal(Value::Str(s)));
+            return Ok(Expr::Literal(Value::Str(self.advance().lexeme)));
         }
 
         if self.match_token(&TokenKind::LBracket) {
@@ -346,7 +345,7 @@ impl<'t> Parser<'t> {
                         looks_like_params = false;
                         break;
                     }
-                    params.push(self.advance().lexeme.clone());
+                    params.push(self.advance().lexeme);
                     if !self.match_token(&TokenKind::Comma) {
                         break;
                     }
@@ -411,7 +410,7 @@ impl<'t> Parser<'t> {
         }
 
         if self.check(&TokenKind::Ident) && self.pos + 1 < self.tokens.len() && self.tokens[self.pos + 1].kind == TokenKind::Arrow {
-            let name = self.advance().lexeme.clone();
+            let name = self.advance().lexeme;
             self.advance();
             let body = self.parse_pipe()?;
             return Ok(Expr::Fn {
@@ -439,8 +438,7 @@ impl<'t> Parser<'t> {
         }
 
         if self.check(&TokenKind::Ident) {
-            let name = self.advance().lexeme.clone();
-            return Ok(Expr::Var(name));
+            return Ok(Expr::Var(self.advance().lexeme));
         }
 
         let token = self.peek();
