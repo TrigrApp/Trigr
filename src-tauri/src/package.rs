@@ -24,20 +24,11 @@ struct PackageFile {
     pub installed: Vec<String>,
 }
 
+#[derive(Clone)]
 pub struct PackageManager {
     file_path: PathBuf,
     packages_dir: PathBuf,
     state: Arc<RwLock<PackageFile>>,
-}
-
-impl Clone for PackageManager {
-    fn clone(&self) -> Self {
-        Self {
-            file_path: self.file_path.clone(),
-            packages_dir: self.packages_dir.clone(),
-            state: self.state.clone(),
-        }
-    }
 }
 
 const PACKAGES_FILENAME: &str = "packages.json";
