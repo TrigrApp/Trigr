@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Trigger {
@@ -22,7 +23,7 @@ pub struct TriggerVar {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GlobalVar {
-    pub id: String,
+    pub id: Uuid,
     pub name: String,
     pub script: String,
     pub enabled: bool,
@@ -182,11 +183,11 @@ impl TriggerManager {
         })
     }
 
-    pub fn delete_trigger(&self, id: String) -> Result<(), Cow<'static, str>> {
+    pub fn delete_trigger(&self, id: Uuid) -> Result<(), Cow<'static, str>> {
         {
             let mut triggers = self.triggers.write().map_err(|e| e.to_string())?;
             let len_before = triggers.len();
-            triggers.retain(|t| t.id != id);
+            triggers.retain(|t| t.id.starts_with("pkg") || t.id.parse::<Uuid>().unwrap() != id);
             if triggers.len() == len_before {
                 return Err("Trigger not found".into());
             }
@@ -210,7 +211,7 @@ impl TriggerManager {
 
     pub fn add_global_var(&self, name: String, script: String) -> Result<GlobalVar, Cow<'static, str>> {
         let global_var = GlobalVar {
-            id: uuid::Uuid::new_v4().to_string(),
+            id: uuid::Uuid::new_v4(),
             name,
             script,
             enabled: true,
@@ -225,7 +226,7 @@ impl TriggerManager {
 
     pub fn update_global_var(
         &self,
-        id: String,
+        id: Uuid,
         name: Option<String>,
         script: Option<String>,
         enabled: Option<bool>,
@@ -249,7 +250,7 @@ impl TriggerManager {
         })
     }
 
-    pub fn delete_global_var(&self, id: String) -> Result<(), Cow<'static, str>> {
+    pub fn delete_global_var(&self, id: Uuid) -> Result<(), Cow<'static, str>> {
         {
             let mut global_vars = self.global_vars.write().map_err(|e| e.to_string())?;
             let len_before = global_vars.len();

@@ -8,6 +8,7 @@ use package::PackageManager;
 use std::{borrow::Cow, ffi::CString, fs, path::PathBuf, ptr::null_mut, sync::{Arc, Mutex}};
 use tauri::{menu::Menu, tray::TrayIconBuilder, Manager, State};
 use trigger::{GlobalVar, TriggerManager, TriggerVar};
+use uuid::Uuid;
 use windows_sys::Win32::{Foundation::ERROR_SUCCESS, System::Registry::{HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegCreateKeyExA, RegSetValueExA}};
 
 const SETTINGS_FILENAME: &str = "settings.json";
@@ -163,7 +164,7 @@ fn update_trigger(
 }
 
 #[tauri::command]
-fn delete_item(manager: State<Mutex<TriggerManager>>, item_type: String, id: String) -> Result<(), Cow<'static, str>> {
+fn delete_item(manager: State<Mutex<TriggerManager>>, item_type: String, id: Uuid) -> Result<(), Cow<'static, str>> {
     let m = manager.lock().unwrap();
     match item_type.as_str() {
         "trigger" => m.delete_trigger(id),
@@ -189,7 +190,7 @@ fn add_global_var(
 #[tauri::command]
 fn update_global_var(
     manager: State<Mutex<TriggerManager>>,
-    id: String,
+    id: Uuid,
     name: Option<String>,
     script: Option<String>,
     enabled: Option<bool>,
