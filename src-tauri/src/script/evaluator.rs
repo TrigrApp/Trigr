@@ -578,7 +578,7 @@ impl<'v> Evaluator<'v> {
             "list" => Ok(Value::List(args.to_vec())),
             "choice" => {
                 let items = match args.first() {
-                    Some(Value::List(items)) if !items.is_empty() => items.clone(),
+                    Some(Value::List(items)) if !items.is_empty() => items,
                     Some(Value::List(_)) => {
                         return Err("choice requires a non-empty list".into())
                     }
@@ -586,7 +586,7 @@ impl<'v> Evaluator<'v> {
                         if args.is_empty() {
                             return Err("choice requires arguments".into());
                         }
-                        args.to_vec()
+                        args
                     }
                 };
                 let seed = nano_seed();
@@ -770,10 +770,10 @@ impl<'v> Evaluator<'v> {
                 let then = args.get(1).ok_or(Cow::Borrowed("if_then_else requires 3 arguments"))?;
                 let els = args.get(2).ok_or(Cow::Borrowed("if_then_else requires 3 arguments"))?;
                 Ok(if cond.as_bool() {
-                    then.clone()
+                    then
                 } else {
-                    els.clone()
-                })
+                    els
+                }.clone())
             }
             "__builtin_or" => Ok(Value::Bool(args.iter().any(|v| v.as_bool()))),
             "__builtin_and" => Ok(Value::Bool(args.iter().all(|v| v.as_bool()))),
