@@ -618,8 +618,8 @@ impl<'v> Evaluator<'v> {
             },
             "map" => {
                 let items = match args.first() {
-                    Some(Value::List(items)) => items.clone(),
-                    v => v.cloned().map(|v| vec![v]).unwrap_or_default(),
+                    Some(Value::List(items)) => items,
+                    v => v.map(slice::from_ref).unwrap_or_default(),
                 };
                 let fn_val = args
                     .get(1)
@@ -627,7 +627,7 @@ impl<'v> Evaluator<'v> {
                 let mut results = Vec::with_capacity(items.len());
                 match fn_val {
                     Value::Fn { params, body } => {
-                        for item in &items {
+                        for item in items {
                             if params.len() == 1 {
                                 self.env.insert(params[0].clone(), item.clone());
                             }
@@ -639,9 +639,9 @@ impl<'v> Evaluator<'v> {
                     }
                     other => {
                         let fn_name = other.to_string();
-                        for item in &items {
+                        for item in items {
                             self.env.insert("__item".into(), item.clone());
-                            results.push(self.call_builtin(&fn_name, std::slice::from_ref(item))?);
+                            results.push(self.call_builtin(&fn_name, slice::from_ref(item))?);
                             self.env.remove(&Cow::Borrowed("__item"));
                         }
                     }
@@ -650,8 +650,8 @@ impl<'v> Evaluator<'v> {
             }
             "filter" => {
                 let items = match args.first() {
-                    Some(Value::List(items)) => items.clone(),
-                    v => v.cloned().map(|v| vec![v]).unwrap_or_default(),
+                    Some(Value::List(items)) => items,
+                    v => v.map(slice::from_ref).unwrap_or_default(),
                 };
                 let fn_val = args
                     .get(1)
@@ -659,7 +659,7 @@ impl<'v> Evaluator<'v> {
                 let mut results = Vec::with_capacity(items.len());
                 match fn_val {
                     Value::Fn { params, body } => {
-                        for item in &items {
+                        for item in items {
                             if params.len() == 1 {
                                 self.env.insert(params[0].clone(), item.clone());
                             }
@@ -674,9 +674,9 @@ impl<'v> Evaluator<'v> {
                     }
                     other => {
                         let cond_fn = other.to_string();
-                        for item in &items {
+                        for item in items {
                             self.env.insert("__item".into(), item.clone());
-                            let cond = self.call_builtin(&cond_fn, std::slice::from_ref(item))?;
+                            let cond = self.call_builtin(&cond_fn, slice::from_ref(item))?;
                             if cond.as_bool() {
                                 results.push(item.clone());
                             }
