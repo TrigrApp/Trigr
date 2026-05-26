@@ -97,19 +97,19 @@ pub enum Value {
 impl Value {
     pub fn as_num(&self) -> Option<f64> {
         match self {
-            Value::Num(n) => Some(*n),
-            Value::Str(s) => s.parse::<f64>().ok(),
+            Self::Num(n) => Some(*n),
+            Self::Str(s) => s.parse::<f64>().ok(),
             _ => None,
         }
     }
 
     pub const fn as_bool(&self) -> bool {
         match self {
-            Value::Bool(b) => *b,
-            Value::Num(n) => *n != 0.0,
-            Value::Str(s) => !s.is_empty(),
-            Value::Nil => false,
-            Value::Fn { .. } => true,
+            Self::Bool(b) => *b,
+            Self::Num(n) => *n != 0.0,
+            Self::Str(s) => !s.is_empty(),
+            Self::Nil => false,
+            Self::Fn { .. } => true,
             _ => true,
         }
     }
@@ -118,17 +118,17 @@ impl Value {
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Value::Num(n) => {
+            Self::Num(n) => {
                 if n.fract() == 0.0 && n.abs() < 1e15 {
                     write!(f, "{}", *n as i64)
                 } else {
                     Display::fmt(n, f)
                 }
             }
-            Value::Str(s) => Display::fmt(s, f),
-            Value::Bool(b) => Display::fmt(b, f),
-            Value::Nil => Ok(()),
-            Value::List(items) => {
+            Self::Str(s) => Display::fmt(s, f),
+            Self::Bool(b) => Display::fmt(b, f),
+            Self::Nil => Ok(()),
+            Self::List(items) => {
                 if !items.is_empty() {
                     let last_index = items.len() - 1;
 
@@ -141,8 +141,8 @@ impl Display for Value {
                     Ok(())
                 }
             }
-            Value::Map(_) => f.write_str("[map]"),
-            Value::Fn { .. } => f.write_str("[function]"),
+            Self::Map(_) => f.write_str("[map]"),
+            Self::Fn { .. } => f.write_str("[function]"),
         }
     }
 }
