@@ -78,7 +78,7 @@ impl Lexer {
         }
     }
 
-    pub fn tokenize<'t>(&mut self) -> Result<Vec<Token<'t>>, String> {
+    pub fn tokenize<'t>(&mut self) -> Result<Vec<Token<'t>>, Cow<'static, str>> {
         let mut tokens = vec![];
         while !self.is_at_end() {
             let token = self.scan_token()?;
@@ -90,7 +90,7 @@ impl Lexer {
         Ok(tokens)
     }
 
-    fn scan_token<'t>(&mut self) -> Result<Option<Token<'t>>, String> {
+    fn scan_token<'t>(&mut self) -> Result<Option<Token<'t>>, Cow<'static, str>> {
         self.skip_whitespace();
         if self.is_at_end() {
             return Ok(None);
@@ -176,11 +176,11 @@ impl Lexer {
                 self.line,
             ))),
             '|' => Ok(Some(Token::new(TokenKind::Pipe, "|", self.line))),
-            '&' => Err(format!("Unexpected character '&' at line {}", self.line)),
+            '&' => Err(format!("Unexpected character '&' at line {}", self.line).into()),
             '!' => Ok(Some(if self.match_next('=') {
                 Token::new(TokenKind::Ne, "!=", self.line)
             } else {
-                return Err(format!("Unexpected character '!' at line {}. Did you mean 'not'?", self.line));
+                return Err(format!("Unexpected character '!' at line {}. Did you mean 'not'?", self.line).into());
             })),
             '=' => Ok(Some(if self.match_next('=') {
                 Token::new(TokenKind::Eq, "==", self.line)
@@ -208,7 +208,7 @@ impl Lexer {
             '\'' => Ok(Some(self.read_char_literal()?)),
             c if c.is_ascii_digit() => Ok(Some(self.read_number(c))),
             c if c.is_alphabetic() || c == '_' => Ok(Some(self.read_ident(c))),
-            _ => Err(format!("Unexpected character '{ch}' at line {}", self.line)),
+            _ => Err(format!("Unexpected character '{ch}' at line {}", self.line).into()),
         }
     }
 
@@ -268,7 +268,7 @@ impl Lexer {
         }
     }
 
-    fn skip_block_comment(&mut self) -> Result<(), String> {
+    fn skip_block_comment(&mut self) -> Result<(), Cow<'static, str>> {
         while !self.is_at_end() {
             if self.peek() == '\n' {
                 self.line += 1;
@@ -280,10 +280,10 @@ impl Lexer {
             }
             self.advance();
         }
-        Err(format!("Unterminated block comment at line {}", self.line))
+        Err(format!("Unterminated block comment at line {}", self.line).into())
     }
 
-    fn read_string<'t>(&mut self) -> Result<Token<'t>, String> {
+    fn read_string<'t>(&mut self) -> Result<Token<'t>, Cow<'static, str>> {
         let mut s = String::new();
         while !self.is_at_end() && self.peek() != '"' {
             if self.peek() == '\\' {
@@ -305,13 +305,13 @@ impl Lexer {
             }
         }
         if self.is_at_end() {
-            return Err(format!("Unterminated string at line {}", self.line));
+            return Err(format!("Unterminated string at line {}", self.line).into());
         }
         self.advance();
         Ok(Token::new(TokenKind::String, s, self.line))
     }
 
-    fn read_char_literal<'t>(&mut self) -> Result<Token<'t>, String> {
+    fn read_char_literal<'t>(&mut self) -> Result<Token<'t>, Cow<'static, str>> {
         let mut s = String::new();
         if !self.is_at_end() && self.peek() != '\'' {
             if self.peek() == '\\' {
@@ -327,7 +327,7 @@ impl Lexer {
             }
         }
         if self.is_at_end() || self.peek() != '\'' {
-            return Err(format!("Unterminated char literal at line {}", self.line));
+            return Err(format!("Unterminated char literal at line {}", self.line).into());
         }
         self.advance();
         Ok(Token::new(TokenKind::String, s, self.line))

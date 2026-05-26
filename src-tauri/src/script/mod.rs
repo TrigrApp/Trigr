@@ -7,20 +7,20 @@ use lexer::Lexer;
 use parser::Parser;
 use evaluator::Evaluator;
 use ast::Value;
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
-pub fn parse(source: &str) -> Result<ast::Expr, String> {
+pub fn parse(source: &str) -> Result<ast::Expr, Cow<'static, str>> {
     let mut lexer = Lexer::new(source);
     let tokens = lexer.tokenize()?;
     let mut parser = Parser::new(tokens);
     parser.parse()
 }
 
-pub fn evaluate(source: &str, context: &HashMap<String, String>) -> Result<String, String> {
+pub fn evaluate(source: &str, context: &HashMap<String, String>) -> Result<String, Cow<'static, str>> {
     evaluate_with_args(source, context, &[])
 }
 
-pub fn evaluate_with_args(source: &str, context: &HashMap<String, String>, args: &[String]) -> Result<String, String> {
+pub fn evaluate_with_args(source: &str, context: &HashMap<String, String>, args: &[String]) -> Result<String, Cow<'static, str>> {
     let expr = parse(source)?;
     let mut evaluator = Evaluator::default();
 
@@ -44,7 +44,7 @@ pub fn evaluate_with_args(source: &str, context: &HashMap<String, String>, args:
 }
 
 #[allow(dead_code)]
-pub fn resolve_template(template: &str, context: &HashMap<String, String>) -> Result<String, String> {
+pub fn resolve_template(template: &str, context: &HashMap<String, String>) -> Result<String, Cow<'static, str>> {
     let mut result = template.to_string();
     let mut changed = true;
     let mut iterations = 0;

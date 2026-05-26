@@ -8,14 +8,14 @@ pub struct Evaluator<'v> {
 }
 
 impl<'v> Evaluator<'v> {
-    pub fn evaluate<'e>(&mut self, expr: &'e Expr<'v>) -> Result<Value<'v>, String> {
+    pub fn evaluate<'e>(&mut self, expr: &'e Expr<'v>) -> Result<Value<'v>, Cow<'static, str>> {
         match expr {
             Expr::Literal(v) => Ok(v.clone()),
             Expr::Var(name) => self
                 .env
                 .get(name)
                 .cloned()
-                .ok_or_else(|| format!("Undefined variable: {name}")),
+                .ok_or_else(|| format!("Undefined variable: {name}").into()),
             Expr::Binary { left, op, right } => self.eval_binary(left, op, right),
             Expr::Unary { op, expr } => self.eval_unary(op, expr),
             Expr::Call { callee, args } => self.eval_call(callee, args),
@@ -26,8 +26,8 @@ impl<'v> Evaluator<'v> {
                     Value::Map(map) => map
                         .get(field)
                         .cloned()
-                        .ok_or_else(|| format!("Key '{field}' not found")),
-                    _ => Err(format!("Cannot access field '{field}' on non-object")),
+                        .ok_or_else(|| format!("Key '{field}' not found").into()),
+                    _ => Err(format!("Cannot access field '{field}' on non-object").into()),
                 }
             }
             Expr::Match {
@@ -93,7 +93,7 @@ impl<'v> Evaluator<'v> {
                     if let Expr::Var(name) = callee.as_ref() {
                         self.eval_call_with_values(name, &new_args)
                     } else {
-                        Err("Can only pipe into functions".to_string())
+                        Err("Can only pipe into functions".into())
                     }
                 } else if let Expr::Var(name) = right.as_ref() {
                     let res = self.call_builtin(name, &[left_val.clone()]);
@@ -128,7 +128,7 @@ impl<'v> Evaluator<'v> {
         }
     }
 
-    fn eval_binary<'e>(&mut self, left: &'e Expr<'v>, op: &'e BinaryOp, right: &'e Expr<'v>) -> Result<Value<'v>, String> {
+    fn eval_binary<'e>(&mut self, left: &'e Expr<'v>, op: &'e BinaryOp, right: &'e Expr<'v>) -> Result<Value<'v>, Cow<'static, str>> {
         let l = self.evaluate(left)?;
         let r = self.evaluate(right)?;
 
@@ -144,30 +144,30 @@ impl<'v> Evaluator<'v> {
 
                 (_, Value::Str(b)) => Ok(Value::Str(format!("{}{b}", l.to_string()).into())),
 
-                _ => Err(format!("Cannot add {l:?} and {r:?}")),
+                _ => Err(format!("Cannot add {l:?} and {r:?}").into()),
             },
             BinaryOp::Sub => {
-                let a = l.as_num().ok_or("Left side must be a number")?;
-                let b = r.as_num().ok_or("Right side must be a number")?;
+                let a = l.as_num().ok_or(Cow::Borrowed("Left side must be a number"))?;
+                let b = r.as_num().ok_or(Cow::Borrowed("Right side must be a number"))?;
                 Ok(Value::Num(a - b))
             }
             BinaryOp::Mul => {
-                let a = l.as_num().ok_or("Left side must be a number")?;
-                let b = r.as_num().ok_or("Right side must be a number")?;
+                let a = l.as_num().ok_or(Cow::Borrowed("Left side must be a number"))?;
+                let b = r.as_num().ok_or(Cow::Borrowed("Right side must be a number"))?;
                 Ok(Value::Num(a * b))
             }
             BinaryOp::Div => {
-                let a = l.as_num().ok_or("Left side must be a number")?;
-                let b = r.as_num().ok_or("Right side must be a number")?;
+                let a = l.as_num().ok_or(Cow::Borrowed("Left side must be a number"))?;
+                let b = r.as_num().ok_or(Cow::Borrowed("Right side must be a number"))?;
                 if b == 0.0 {
-                    Err("Division by zero".to_string())
+                    Err("Division by zero".into())
                 } else {
                     Ok(Value::Num(a / b))
                 }
             }
             BinaryOp::Mod => {
-                let a = l.as_num().ok_or("Left side must be a number")?;
-                let b = r.as_num().ok_or("Right side must be a number")?;
+                let a = l.as_num().ok_or(Cow::Borrowed("Left side must be a number"))?;
+                let b = r.as_num().ok_or(Cow::Borrowed("Right side must be a number"))?;
                 Ok(Value::Num(a % b))
             }
             BinaryOp::Eq => Ok(Value::Bool(self.values_equal(&l, &r))),
@@ -203,25 +203,25 @@ impl<'v> Evaluator<'v> {
         }
     }
 
-    fn eval_unary<'e>(&mut self, op: &'e UnaryOp, expr: &'e Expr<'v>) -> Result<Value<'v>, String> {
+    fn eval_unary<'e>(&mut self, op: &'e UnaryOp, expr: &'e Expr<'v>) -> Result<Value<'v>, Cow<'static, str>> {
         let v = self.evaluate(expr)?;
         match op {
             UnaryOp::Not => Ok(Value::Bool(!v.as_bool())),
             UnaryOp::Neg => {
-                let n = v.as_num().ok_or("Cannot negate non-number")?;
+                let n = v.as_num().ok_or(Cow::Borrowed("Cannot negate non-number"))?;
                 Ok(Value::Num(-n))
             }
         }
     }
 
-    fn eval_call<'e>(&mut self, callee: &'e Expr<'v>, args: &[Expr<'v>]) -> Result<Value<'v>, String> {
+    fn eval_call<'e>(&mut self, callee: &'e Expr<'v>, args: &[Expr<'v>]) -> Result<Value<'v>, Cow<'static, str>> {
         let mut arg_values = vec![];
         for a in args {
             arg_values.push(self.evaluate(a)?);
         }
 
         let Expr::Var(func_name) = callee else {
-            return Err("Can only call functions and builtins".to_string());
+            return Err("Can only call functions and builtins".into());
         };
 
         self.call_builtin(func_name, &arg_values)
@@ -231,11 +231,11 @@ impl<'v> Evaluator<'v> {
         &mut self,
         func_name: &str,
         arg_values: &[Value<'v>],
-    ) -> Result<Value<'v>, String> {
+    ) -> Result<Value<'v>, Cow<'static, str>> {
         self.call_builtin(func_name, arg_values)
     }
 
-    fn eval_index<'e>(&mut self, target: &'e Expr<'v>, index: &'e Expr<'v>) -> Result<Value<'v>, String> {
+    fn eval_index<'e>(&mut self, target: &'e Expr<'v>, index: &'e Expr<'v>) -> Result<Value<'v>, Cow<'static, str>> {
         let t = self.evaluate(target)?;
         let i = self.evaluate(index)?;
 
@@ -249,7 +249,7 @@ impl<'v> Evaluator<'v> {
                 items
                     .get(idx)
                     .cloned()
-                    .ok_or_else(|| format!("Index {n} out of bounds"))
+                    .ok_or_else(|| format!("Index {n} out of bounds").into())
             }
             (Value::Str(s), Value::Num(n)) => {
                 let chars = s.chars().collect::<Vec<_>>();
@@ -261,17 +261,17 @@ impl<'v> Evaluator<'v> {
                 chars
                     .get(idx)
                     .map(|c| Value::Str(c.to_string().into()))
-                    .ok_or_else(|| format!("Index {n} out of bounds"))
+                    .ok_or_else(|| format!("Index {n} out of bounds").into())
             }
             (Value::Map(map), Value::Str(key)) => map
                 .get(&key)
                 .cloned()
-                .ok_or_else(|| format!("Key '{key}' not found")),
-            _ => Err("Cannot index this type".to_string()),
+                .ok_or_else(|| format!("Key '{key}' not found").into()),
+            _ => Err("Cannot index this type".into()),
         }
     }
 
-    fn call_builtin(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_builtin(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, Cow<'static, str>> {
         match name {
             "upper" | "lower" | "trim" | "trim_start" | "trim_end" | "len" | "length"
             | "repeat" | "replace" | "slice" | "split" | "contains" | "starts_with"
@@ -301,7 +301,7 @@ impl<'v> Evaluator<'v> {
         args.first().map(|v| v.to_string()).unwrap_or_default()
     }
 
-    fn call_str(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_str(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, Cow<'static, str>> {
         match name {
             "upper" => Ok(Value::Str(self.arg1_str(args).to_uppercase().into())),
             "lower" => Ok(Value::Str(self.arg1_str(args).to_lowercase().into())),
@@ -314,96 +314,96 @@ impl<'v> Evaluator<'v> {
                 _ => Ok(Value::Num(self.arg1_str(args).chars().count() as f64)),
             },
             "repeat" => {
-                let s = args.first().ok_or("repeat requires a string")?.to_string();
+                let s = args.first().ok_or(Cow::Borrowed("repeat requires a string"))?.to_string();
                 let n = args
                     .get(1)
                     .and_then(|v| v.as_num())
-                    .ok_or("repeat requires a count")? as usize;
+                    .ok_or(Cow::Borrowed("repeat requires a count"))? as usize;
                 Ok(Value::Str(s.repeat(n).into()))
             }
             "replace" => {
                 let s = args
                     .get(0)
-                    .ok_or("replace requires 3 arguments")?
+                    .ok_or(Cow::Borrowed("replace requires 3 arguments"))?
                     .to_string();
                 let from = args
                     .get(1)
-                    .ok_or("replace requires 3 arguments")?
+                    .ok_or(Cow::Borrowed("replace requires 3 arguments"))?
                     .to_string();
                 let to = args
                     .get(2)
-                    .ok_or("replace requires 3 arguments")?
+                    .ok_or(Cow::Borrowed("replace requires 3 arguments"))?
                     .to_string();
                 Ok(Value::Str(s.replace(&from, &to).into()))
             }
             "slice" => {
-                let s = args.get(0).ok_or("slice requires 3 arguments")?.to_string();
+                let s = args.get(0).ok_or(Cow::Borrowed("slice requires 3 arguments"))?.to_string();
                 let start = args
                     .get(1)
                     .and_then(|v| v.as_num())
-                    .ok_or("start must be a number")? as usize;
+                    .ok_or(Cow::Borrowed("start must be a number"))? as usize;
                 let end = args
                     .get(2)
                     .and_then(|v| v.as_num())
-                    .ok_or("end must be a number")? as usize;
+                    .ok_or(Cow::Borrowed("end must be a number"))? as usize;
                 let chars = s.chars().collect::<Vec<_>>();
                 if start > chars.len() || end > chars.len() || start > end {
-                    return Err("slice indices out of bounds".to_string());
+                    return Err("slice indices out of bounds".into());
                 }
                 Ok(Value::Str(chars[start..end].iter().collect::<String>().into()))
             }
             "split" => {
-                let s = args.get(0).ok_or("split requires 2 arguments")?.to_string();
-                let delim = args.get(1).ok_or("split requires a delimiter")?.to_string();
+                let s = args.get(0).ok_or(Cow::Borrowed("split requires 2 arguments"))?.to_string();
+                let delim = args.get(1).ok_or(Cow::Borrowed("split requires a delimiter"))?.to_string();
                 let parts = s.split(&delim).map(|p| Value::Str(p.to_string().into())).collect();
                 Ok(Value::List(parts))
             }
             "contains" => {
                 let s = args
                     .get(0)
-                    .ok_or("contains requires 2 arguments")?
+                    .ok_or(Cow::Borrowed("contains requires 2 arguments"))?
                     .to_string();
                 let sub = args
                     .get(1)
-                    .ok_or("contains requires a substring")?
+                    .ok_or(Cow::Borrowed("contains requires a substring"))?
                     .to_string();
                 Ok(Value::Bool(s.contains(&sub)))
             }
             "starts_with" => {
                 let s = args
                     .get(0)
-                    .ok_or("starts_with requires 2 arguments")?
+                    .ok_or(Cow::Borrowed("starts_with requires 2 arguments"))?
                     .to_string();
                 let prefix = args
                     .get(1)
-                    .ok_or("starts_with requires a prefix")?
+                    .ok_or(Cow::Borrowed("starts_with requires a prefix"))?
                     .to_string();
                 Ok(Value::Bool(s.starts_with(&prefix)))
             }
             "ends_with" => {
                 let s = args
                     .get(0)
-                    .ok_or("ends_with requires 2 arguments")?
+                    .ok_or(Cow::Borrowed("ends_with requires 2 arguments"))?
                     .to_string();
                 let suffix = args
                     .get(1)
-                    .ok_or("ends_with requires a suffix")?
+                    .ok_or(Cow::Borrowed("ends_with requires a suffix"))?
                     .to_string();
                 Ok(Value::Bool(s.ends_with(&suffix)))
             }
             "substr" => {
                 let s = args
                     .get(0)
-                    .ok_or("substr requires 3 arguments")?
+                    .ok_or(Cow::Borrowed("substr requires 3 arguments"))?
                     .to_string();
                 let start = args
                     .get(1)
                     .and_then(|v| v.as_num())
-                    .ok_or("start must be a number")? as usize;
+                    .ok_or(Cow::Borrowed("start must be a number"))? as usize;
                 let len = args
                     .get(2)
                     .and_then(|v| v.as_num())
-                    .ok_or("length must be a number")? as usize;
+                    .ok_or(Cow::Borrowed("length must be a number"))? as usize;
                 let chars = s.chars().collect::<Vec<_>>();
                 let start = start.min(chars.len());
                 let end = (start + len).min(chars.len());
@@ -416,17 +416,17 @@ impl<'v> Evaluator<'v> {
                     Ok(Value::List(rev))
                 }
                 Some(Value::Str(s)) => Ok(Value::Str(s.chars().rev().collect())),
-                _ => Err("reverse requires a list or string".to_string()),
+                _ => Err("reverse requires a list or string".into()),
             },
             "pad_start" => {
                 let s = args
                     .get(0)
-                    .ok_or("pad_start requires string and length")?
+                    .ok_or(Cow::Borrowed("pad_start requires string and length"))?
                     .to_string();
                 let target = args
                     .get(1)
                     .and_then(|v| v.as_num())
-                    .ok_or("length must be a number")? as usize;
+                    .ok_or(Cow::Borrowed("length must be a number"))? as usize;
                 let ch = args
                     .get(2)
                     .and_then(|v| v.to_string().chars().next())
@@ -438,12 +438,12 @@ impl<'v> Evaluator<'v> {
             "pad_end" => {
                 let s = args
                     .get(0)
-                    .ok_or("pad_end requires string and length")?
+                    .ok_or(Cow::Borrowed("pad_end requires string and length"))?
                     .to_string();
                 let target = args
                     .get(1)
                     .and_then(|v| v.as_num())
-                    .ok_or("length must be a number")? as usize;
+                    .ok_or(Cow::Borrowed("length must be a number"))? as usize;
                 let ch = args
                     .get(2)
                     .and_then(|v| v.to_string().chars().next())
@@ -485,17 +485,17 @@ impl<'v> Evaluator<'v> {
                 };
                 Ok(Value::Str(parts.into()))
             }
-            _ => Err(format!("Unknown string function: {name}")),
+            _ => Err(format!("Unknown string function: {name}").into()),
         }
     }
 
-    fn call_math(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_math(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, Cow<'static, str>> {
         match name {
             "to_num" | "number" => {
                 let s = self.arg1_str(args);
                 s.parse::<f64>()
                     .map(Value::Num)
-                    .map_err(|_| format!("Cannot convert '{s}' to number"))
+                    .map_err(|_| format!("Cannot convert '{s}' to number").into())
             }
             "to_str" | "string" => Ok(Value::Str(
                 args.first().unwrap_or(&Value::Nil).to_string().into(),
@@ -504,42 +504,42 @@ impl<'v> Evaluator<'v> {
                 let n = args
                     .first()
                     .and_then(|v| v.as_num())
-                    .ok_or("floor requires a number")?;
+                    .ok_or(Cow::Borrowed("floor requires a number"))?;
                 Ok(Value::Num(n.floor()))
             }
             "ceil" | "ceiling" => {
                 let n = args
                     .first()
                     .and_then(|v| v.as_num())
-                    .ok_or("ceil requires a number")?;
+                    .ok_or(Cow::Borrowed("ceil requires a number"))?;
                 Ok(Value::Num(n.ceil()))
             }
             "round" => {
                 let n = args
                     .first()
                     .and_then(|v| v.as_num())
-                    .ok_or("round requires a number")?;
+                    .ok_or(Cow::Borrowed("round requires a number"))?;
                 Ok(Value::Num(n.round()))
             }
             "abs" => {
                 let n = args
                     .first()
                     .and_then(|v| v.as_num())
-                    .ok_or("abs requires a number")?;
+                    .ok_or(Cow::Borrowed("abs requires a number"))?;
                 Ok(Value::Num(n.abs()))
             }
             "min" | "max" => {
                 if args.is_empty() {
-                    return Err(format!("{name} requires at least one number"));
+                    return Err(format!("{name} requires at least one number").into());
                 }
                 let cmp = if name == "min" {
                     f64::min as fn(f64, f64) -> f64
                 } else {
                     f64::max
                 };
-                let mut result = args[0].as_num().ok_or("min/max requires numbers")?;
+                let mut result = args[0].as_num().ok_or(Cow::Borrowed("min/max requires numbers"))?;
                 for a in &args[1..] {
-                    result = cmp(result, a.as_num().ok_or("min/max requires numbers")?);
+                    result = cmp(result, a.as_num().ok_or(Cow::Borrowed("min/max requires numbers"))?);
                 }
                 Ok(Value::Num(result))
             }
@@ -547,46 +547,46 @@ impl<'v> Evaluator<'v> {
                 let v = args
                     .get(0)
                     .and_then(|a| a.as_num())
-                    .ok_or("clamp requires numbers")?;
+                    .ok_or(Cow::Borrowed("clamp requires numbers"))?;
                 let lo = args
                     .get(1)
                     .and_then(|a| a.as_num())
-                    .ok_or("clamp requires numbers")?;
+                    .ok_or(Cow::Borrowed("clamp requires numbers"))?;
                 let hi = args
                     .get(2)
                     .and_then(|a| a.as_num())
-                    .ok_or("clamp requires numbers")?;
+                    .ok_or(Cow::Borrowed("clamp requires numbers"))?;
                 Ok(Value::Num(v.clamp(lo, hi)))
             }
             "rand" | "random" => {
                 let seed = nano_seed();
                 if args.len() == 2 {
-                    let lo = args[0].as_num().ok_or("random requires numbers")? as i64;
-                    let hi = args[1].as_num().ok_or("random requires numbers")? as i64;
+                    let lo = args[0].as_num().ok_or(Cow::Borrowed("random requires numbers"))? as i64;
+                    let hi = args[1].as_num().ok_or(Cow::Borrowed("random requires numbers"))? as i64;
                     let range = (hi - lo + 1) as u64;
                     Ok(Value::Num((lo + ((seed % range) as i64)) as f64))
                 } else if args.is_empty() {
                     Ok(Value::Num((seed % 1000) as f64 / 1000.0))
                 } else {
-                    Err("random takes 0 or 2 arguments".to_string())
+                    Err("random takes 0 or 2 arguments".into())
                 }
             }
-            _ => Err(format!("Unknown math function: {name}")),
+            _ => Err(format!("Unknown math function: {name}").into()),
         }
     }
 
-    fn call_list(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_list(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, Cow<'static, str>> {
         match name {
             "list" => Ok(Value::List(args.to_vec())),
             "choice" => {
                 let items = match args.first() {
                     Some(Value::List(items)) if !items.is_empty() => items.clone(),
                     Some(Value::List(_)) => {
-                        return Err("choice requires a non-empty list".to_string())
+                        return Err("choice requires a non-empty list".into())
                     }
                     _ => {
                         if args.is_empty() {
-                            return Err("choice requires arguments".to_string());
+                            return Err("choice requires arguments".into());
                         }
                         args.to_vec()
                     }
@@ -598,25 +598,25 @@ impl<'v> Evaluator<'v> {
                 Some(Value::List(items)) => items
                     .first()
                     .cloned()
-                    .ok_or_else(|| "Empty list".to_string()),
+                    .ok_or_else(|| "Empty list".into()),
                 Some(Value::Str(s)) => s
                     .chars()
                     .next()
                     .map(|c| Value::Str(c.to_string().into()))
-                    .ok_or_else(|| "Empty string".to_string()),
-                _ => Err("first requires a list or string".to_string()),
+                    .ok_or_else(|| "Empty string".into()),
+                _ => Err("first requires a list or string".into()),
             },
             "last" => match args.first() {
                 Some(Value::List(items)) => items
                     .last()
                     .cloned()
-                    .ok_or_else(|| "Empty list".to_string()),
+                    .ok_or_else(|| "Empty list".into()),
                 Some(Value::Str(s)) => s
                     .chars()
                     .last()
                     .map(|c| Value::Str(c.to_string().into()))
-                    .ok_or_else(|| "Empty string".to_string()),
-                _ => Err("last requires a list or string".to_string()),
+                    .ok_or_else(|| "Empty string".into()),
+                _ => Err("last requires a list or string".into()),
             },
             "map" => {
                 let items = match args.first() {
@@ -625,7 +625,7 @@ impl<'v> Evaluator<'v> {
                 };
                 let fn_val = args
                     .get(1)
-                    .ok_or("map requires a function name")?;
+                    .ok_or(Cow::Borrowed("map requires a function name"))?;
                 let mut results = Vec::with_capacity(items.len());
                 match fn_val {
                     Value::Fn { params, body } => {
@@ -657,7 +657,7 @@ impl<'v> Evaluator<'v> {
                 };
                 let fn_val = args
                     .get(1)
-                    .ok_or("filter requires a condition function")?;
+                    .ok_or(Cow::Borrowed("filter requires a condition function"))?;
                 let mut results = Vec::with_capacity(items.len());
                 match fn_val {
                     Value::Fn { params, body } => {
@@ -691,24 +691,24 @@ impl<'v> Evaluator<'v> {
             "sort" => {
                 let mut items = match args.first() {
                     Some(Value::List(items)) => items.clone(),
-                    _ => return Err("sort requires a list".to_string()),
+                    _ => return Err("sort requires a list".into()),
                 };
                 items.sort_by(|a, b| a.to_string().cmp(&b.to_string()));
                 Ok(Value::List(items))
             }
             "join_list" => {
-                let Value::List(items) = args.first().ok_or("join_list requires a list")? else {
-                    return Err("join_list requires a list".to_string());
+                let Value::List(items) = args.first().ok_or(Cow::Borrowed("join_list requires a list"))? else {
+                    return Err("join_list requires a list".into());
                 };
                 let sep = args.get(1).map(|v| v.to_string()).unwrap_or_default();
                 let result = items.iter().map(|v| v.to_string()).collect::<Vec<_>>();
                 Ok(Value::Str(result.join(&sep).into()))
             }
-            _ => Err(format!("Unknown list function: {name}")),
+            _ => Err(format!("Unknown list function: {name}").into()),
         }
     }
 
-    fn call_date(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_date(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, Cow<'static, str>> {
         match name {
             "now" => {
                 let fmt = args
@@ -727,12 +727,12 @@ impl<'v> Evaluator<'v> {
             "date_add" => {
                 let s = args
                     .get(0)
-                    .ok_or("date_add requires date string and days")?
+                    .ok_or(Cow::Borrowed("date_add requires date string and days"))?
                     .to_string();
                 let days = args
                     .get(1)
                     .and_then(|v| v.as_num())
-                    .ok_or("days must be a number")? as i64;
+                    .ok_or(Cow::Borrowed("days must be a number"))? as i64;
                 match chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d") {
                     Ok(dt) => Ok(Value::Str(
                         (dt + chrono::Duration::days(days))
@@ -750,27 +750,27 @@ impl<'v> Evaluator<'v> {
             "date_format" => {
                 let s = args
                     .get(0)
-                    .ok_or("date_format requires date and format")?
+                    .ok_or(Cow::Borrowed("date_format requires date and format"))?
                     .to_string();
                 let fmt = args
                     .get(1)
-                    .ok_or("date_format requires a format string")?
+                    .ok_or(Cow::Borrowed("date_format requires a format string"))?
                     .to_string();
                 match chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d") {
                     Ok(dt) => Ok(Value::Str(dt.format(&fmt).to_string().into())),
-                    Err(_) => Err(format!("Cannot parse date: {s}")),
+                    Err(_) => Err(format!("Cannot parse date: {s}").into()),
                 }
             }
-            _ => Err(format!("Unknown date function: {name}")),
+            _ => Err(format!("Unknown date function: {name}").into()),
         }
     }
 
-    fn call_logic(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_logic(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, Cow<'static, str>> {
         match name {
             "if_then_else" => {
-                let cond = args.first().ok_or("if_then_else requires 3 arguments")?;
-                let then = args.get(1).ok_or("if_then_else requires 3 arguments")?;
-                let els = args.get(2).ok_or("if_then_else requires 3 arguments")?;
+                let cond = args.first().ok_or(Cow::Borrowed("if_then_else requires 3 arguments"))?;
+                let then = args.get(1).ok_or(Cow::Borrowed("if_then_else requires 3 arguments"))?;
+                let els = args.get(2).ok_or(Cow::Borrowed("if_then_else requires 3 arguments"))?;
                 Ok(if cond.as_bool() {
                     then.clone()
                 } else {
@@ -779,7 +779,7 @@ impl<'v> Evaluator<'v> {
             }
             "__builtin_or" => Ok(Value::Bool(args.iter().any(|v| v.as_bool()))),
             "__builtin_and" => Ok(Value::Bool(args.iter().all(|v| v.as_bool()))),
-            _ => Err(format!("Unknown logic function: {name}")),
+            _ => Err(format!("Unknown logic function: {name}").into()),
         }
     }
 

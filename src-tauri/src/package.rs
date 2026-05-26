@@ -1,6 +1,6 @@
 use crate::trigger::Trigger;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Package {
@@ -62,10 +62,10 @@ impl PackageManager {
             .unwrap_or_else(|| PackageFile { installed: vec![] })
     }
 
-    fn save(&self) -> Result<(), String> {
+    fn save(&self) -> Result<(), Cow<'static, str>> {
         let state = self.state.read().map_err(|e| e.to_string())?;
         let content = serde_json::to_string_pretty(&*state).map_err(|e| e.to_string())?;
-        fs::write(&self.file_path, content).map_err(|e| e.to_string())
+        fs::write(&self.file_path, content).map_err(|e| e.to_string().into())
     }
 
     pub fn get_available_packages(&self) -> Vec<Package> {
@@ -127,25 +127,25 @@ impl PackageManager {
         self.state.read().unwrap().installed.clone()
     }
 
-    pub fn install_package(&self, id: String) -> Result<(), String> {
+    pub fn install_package(&self, id: String) -> Result<(), Cow<'static, str>> {
         {
             let mut state = self.state.write().map_err(|e| e.to_string())?;
             if !self.get_available_packages().iter().any(|p| p.id == id) {
-                return Err("Package not found".to_string());
+                return Err("Package not found".into());
             }
             if state.installed.contains(&id) {
-                return Err("Package already installed".to_string());
+                return Err("Package already installed".into());
             }
             state.installed.push(id);
         }
         self.save()
     }
 
-    pub fn uninstall_package(&self, id: String) -> Result<(), String> {
+    pub fn uninstall_package(&self, id: String) -> Result<(), Cow<'static, str>> {
         {
             let mut state = self.state.write().map_err(|e| e.to_string())?;
             if !state.installed.contains(&id) {
-                return Err("Package not installed".to_string());
+                return Err("Package not installed".into());
             }
             state.installed.retain(|p| p != &id);
         }

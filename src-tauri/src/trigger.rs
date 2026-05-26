@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Trigger {
@@ -91,7 +91,7 @@ impl TriggerManager {
         }
     }
 
-    fn save_triggers(&self) -> Result<(), String> {
+    fn save_triggers(&self) -> Result<(), Cow<'static, str>> {
         let triggers = self.triggers.read().map_err(|e| e.to_string())?;
         let data = TriggerFileData {
             triggers: triggers.clone(),
@@ -104,7 +104,7 @@ impl TriggerManager {
         Ok(())
     }
 
-    fn save_global_vars(&self) -> Result<(), String> {
+    fn save_global_vars(&self) -> Result<(), Cow<'static, str>> {
         let global_vars = self.global_vars.read().map_err(|e| e.to_string())?;
         let data = GlobalVarFileData {
             global_vars: global_vars.clone(),
@@ -128,7 +128,7 @@ impl TriggerManager {
         category: String,
         args_mode: bool,
         vars: Vec<TriggerVar>,
-    ) -> Result<Trigger, String> {
+    ) -> Result<Trigger, Cow<'static, str>> {
         let now = chrono::Utc::now().to_rfc3339();
         let trigger = Trigger {
             id: uuid::Uuid::new_v4().to_string(),
@@ -158,7 +158,7 @@ impl TriggerManager {
         args_mode: Option<bool>,
         enabled: Option<bool>,
         vars: Option<Vec<TriggerVar>>,
-    ) -> Result<Trigger, String> {
+    ) -> Result<Trigger, Cow<'static, str>> {
         {
             let mut triggers = self.triggers.write().map_err(|e| e.to_string())?;
             let trigger = triggers
@@ -182,13 +182,13 @@ impl TriggerManager {
         })
     }
 
-    pub fn delete_trigger(&self, id: String) -> Result<(), String> {
+    pub fn delete_trigger(&self, id: String) -> Result<(), Cow<'static, str>> {
         {
             let mut triggers = self.triggers.write().map_err(|e| e.to_string())?;
             let len_before = triggers.len();
             triggers.retain(|t| t.id != id);
             if triggers.len() == len_before {
-                return Err("Trigger not found".to_string());
+                return Err("Trigger not found".into());
             }
         }
         self.save_triggers()
@@ -208,7 +208,7 @@ impl TriggerManager {
         self.global_vars.read().unwrap().clone()
     }
 
-    pub fn add_global_var(&self, name: String, script: String) -> Result<GlobalVar, String> {
+    pub fn add_global_var(&self, name: String, script: String) -> Result<GlobalVar, Cow<'static, str>> {
         let global_var = GlobalVar {
             id: uuid::Uuid::new_v4().to_string(),
             name,
@@ -229,7 +229,7 @@ impl TriggerManager {
         name: Option<String>,
         script: Option<String>,
         enabled: Option<bool>,
-    ) -> Result<GlobalVar, String> {
+    ) -> Result<GlobalVar, Cow<'static, str>> {
         {
             let mut global_vars = self.global_vars.write().map_err(|e| e.to_string())?;
             let gv = global_vars
@@ -249,13 +249,13 @@ impl TriggerManager {
         })
     }
 
-    pub fn delete_global_var(&self, id: String) -> Result<(), String> {
+    pub fn delete_global_var(&self, id: String) -> Result<(), Cow<'static, str>> {
         {
             let mut global_vars = self.global_vars.write().map_err(|e| e.to_string())?;
             let len_before = global_vars.len();
             global_vars.retain(|g| g.id != id);
             if global_vars.len() == len_before {
-                return Err("Global variable not found".to_string());
+                return Err("Global variable not found".into());
             }
         }
         self.save_global_vars()
@@ -276,18 +276,18 @@ impl TriggerManager {
     }
 
     pub fn resolve_replacement_with_args(&self, trigger: &Trigger, args: &[String]) -> String {
-        let mut result = trigger.replacement.clone();
+        let mut result = trigger.replacement.to_string();
         let mut var_values: HashMap<String, String> = HashMap::new();
 
         let global_vars = self.get_enabled_global_vars();
         for gv in &global_vars {
             let value = evaluate_script_with_args(&gv.script, &var_values, args);
-            var_values.insert(gv.name.clone(), value);
+            var_values.insert(gv.name.clone(), value.into());
         }
 
         for tv in &trigger.vars {
             let value = evaluate_script_with_args(&tv.script, &var_values, args);
-            var_values.insert(tv.name.clone(), value);
+            var_values.insert(tv.name.clone(), value.into());
         }
 
         for (name, value) in &var_values {
@@ -370,7 +370,7 @@ fn evaluate_script_with_args(
     for (i, arg) in args.iter().enumerate() {
         ctx.insert(format!("_arg_{i}"), arg.clone());
     }
-    ctx.insert("_args_len".to_string(), args.len().to_string());
+    ctx.insert("_args_len".to_string(), args.len().to_string().into());
 
     match crate::script::evaluate_with_args(script, &ctx, args) {
         Ok(val) => val,
