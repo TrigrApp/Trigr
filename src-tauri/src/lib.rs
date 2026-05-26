@@ -5,7 +5,7 @@ mod settings;
 mod trigger;
 
 use package::PackageManager;
-use std::{borrow::Cow, ffi::CString, fs, path::PathBuf, ptr::null_mut, sync::{Arc, Mutex}};
+use std::{borrow::Cow, ffi::CString, fs::{self, File}, io::BufReader, path::PathBuf, ptr::null_mut, sync::{Arc, Mutex}};
 use tauri::{menu::Menu, tray::TrayIconBuilder, Manager, State};
 use trigger::{GlobalVar, TriggerManager, TriggerVar};
 use uuid::Uuid;
@@ -24,7 +24,7 @@ pub struct AppSettings {
 
 impl AppSettings {
     fn load(path: &PathBuf) -> Self {
-        if let Ok(Ok(s)) = fs::read_to_string(path).map(|content| serde_json::from_str(&content)) {
+        if let Ok(Ok(s)) = File::open(path).map(|file| serde_json::from_reader(BufReader::new(file))) {
             s
         } else {
             Self::default()

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::BufReader, path::PathBuf, sync::{Arc, RwLock}};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,31 +65,11 @@ impl TriggerManager {
     }
 
     fn load_triggers(file_path: &PathBuf) -> Vec<Trigger> {
-        if file_path.exists() {
-            match fs::read_to_string(file_path) {
-                Ok(content) => match serde_json::from_str::<TriggerFileData>(&content) {
-                    Ok(data) => data.triggers,
-                    Err(_) => vec![],
-                },
-                Err(_) => vec![],
-            }
-        } else {
-            vec![]
-        }
+        File::open(file_path).map_or(None, |file| serde_json::from_reader::<_, TriggerFileData>(BufReader::new(file)).map_or(None, |data| Some(data.triggers))).unwrap_or_default()
     }
 
     fn load_global_vars(file_path: &PathBuf) -> Vec<GlobalVar> {
-        if file_path.exists() {
-            match fs::read_to_string(file_path) {
-                Ok(content) => match serde_json::from_str::<GlobalVarFileData>(&content) {
-                    Ok(data) => data.global_vars,
-                    Err(_) => vec![],
-                },
-                Err(_) => vec![],
-            }
-        } else {
-            vec![]
-        }
+        File::open(file_path).map_or(None, |file| serde_json::from_reader::<_, GlobalVarFileData>(BufReader::new(file)).map_or(None, |data| Some(data.global_vars))).unwrap_or_default()
     }
 
     fn save_triggers(&self) -> Result<(), Cow<'static, str>> {

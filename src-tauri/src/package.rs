@@ -1,6 +1,6 @@
 use crate::trigger::Trigger;
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::BufReader, path::PathBuf, sync::{Arc, RwLock}};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Package {
@@ -19,7 +19,7 @@ struct PackageMeta {
     pub version: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct PackageFile {
     pub installed: Vec<String>,
 }
@@ -47,10 +47,7 @@ impl PackageManager {
     }
 
     fn load_or_create(path: &PathBuf) -> PackageFile {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|content| serde_json::from_str(&content).ok())
-            .unwrap_or_else(|| PackageFile { installed: vec![] })
+        File::open(path).map_or(None, |file| serde_json::from_reader(BufReader::new(file)).ok()).unwrap_or_default()
     }
 
     fn save(&self) -> Result<(), Cow<'static, str>> {
@@ -76,9 +73,9 @@ impl PackageManager {
                     continue;
                 }
                 if let (Ok(meta_content), Ok(triggers_content)) = (
-                    fs::read_to_string(&meta_path),
-                    fs::read_to_string(&triggers_path),
-                ) && let (Ok(meta), Ok(trigger_map)) = (serde_json::from_str::<PackageMeta>(&meta_content), serde_json::from_str::<HashMap<String, String>>(&triggers_content)) {
+                    File::open(&meta_path),
+                    File::open(&triggers_path),
+                ) && let (Ok(meta), Ok(trigger_map)) = (serde_json::from_reader::<_, PackageMeta>(BufReader::new(meta_content)), serde_json::from_reader::<_, HashMap<String, String>>(BufReader::new(triggers_content))) {
                     let triggers = trigger_map
                         .into_iter()
                         .map(|(trigger, replacement)| {
