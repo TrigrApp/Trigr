@@ -108,7 +108,7 @@ impl Value<'_> {
             Value::Bool(b) => b.to_string(),
             Value::Nil => String::new(),
             Value::List(items) => {
-                let strs: Vec<String> = items.iter().map(|v| v.to_string()).collect();
+                let strs = items.iter().map(|v| v.to_string()).collect::<Vec<_>>();
                 strs.join(", ")
             }
             Value::Map(_) => "[map]".to_string(),

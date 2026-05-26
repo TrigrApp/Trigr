@@ -36,7 +36,7 @@ pub fn evaluate_with_args(source: &str, context: &HashMap<String, String>, args:
         });
     }
 
-    let args_values: Vec<Value> = args.iter().map(|a| Value::Str(a.as_str().into())).collect();
+    let args_values = args.iter().map(|a| Value::Str(a.as_str().into())).collect();
     evaluator.env.insert("args".into(), Value::List(args_values));
 
     let result = evaluator.evaluate(&expr)?;

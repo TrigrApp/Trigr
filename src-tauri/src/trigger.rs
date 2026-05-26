@@ -382,7 +382,7 @@ fn resolve_builtin_vars(text: &str) -> String {
     let now = chrono::Local::now();
     let mut result = text.to_string();
 
-    let date_replacements: Vec<(String, String)> = vec![
+    let date_replacements: Vec<(String, _)> = vec![
         ("{{date}}".into(), now.format("%Y-%m-%d").to_string()),
         ("{{time}}".into(), now.format("%H:%M:%S").to_string()),
         (

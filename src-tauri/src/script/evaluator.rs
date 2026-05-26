@@ -121,8 +121,7 @@ impl<'v> Evaluator<'v> {
                 Ok(last)
             }
             Expr::List(items) => {
-                let values: Result<Vec<Value>, String> =
-                    items.iter().map(|e| self.evaluate(e)).collect();
+                let values = items.iter().map(|e| self.evaluate(e)).collect::<Result<_, _>>();
                 Ok(Value::List(values?))
             }
             Expr::ForLoop { .. } => Ok(Value::Nil),
@@ -253,7 +252,7 @@ impl<'v> Evaluator<'v> {
                     .ok_or_else(|| format!("Index {n} out of bounds"))
             }
             (Value::Str(s), Value::Num(n)) => {
-                let chars: Vec<char> = s.chars().collect();
+                let chars = s.chars().collect::<Vec<_>>();
                 let idx = if n < 0.0 {
                     (chars.len() as f64 + n) as usize
                 } else {
@@ -347,7 +346,7 @@ impl<'v> Evaluator<'v> {
                     .get(2)
                     .and_then(|v| v.as_num())
                     .ok_or("end must be a number")? as usize;
-                let chars: Vec<char> = s.chars().collect();
+                let chars = s.chars().collect::<Vec<_>>();
                 if start > chars.len() || end > chars.len() || start > end {
                     return Err("slice indices out of bounds".to_string());
                 }
@@ -405,7 +404,7 @@ impl<'v> Evaluator<'v> {
                     .get(2)
                     .and_then(|v| v.as_num())
                     .ok_or("length must be a number")? as usize;
-                let chars: Vec<char> = s.chars().collect();
+                let chars = s.chars().collect::<Vec<_>>();
                 let start = start.min(chars.len());
                 let end = (start + len).min(chars.len());
                 Ok(Value::Str(chars[start..end].iter().collect::<String>().into()))
@@ -433,7 +432,7 @@ impl<'v> Evaluator<'v> {
                     .and_then(|v| v.to_string().chars().next())
                     .unwrap_or(' ');
                 let pad_len = target.saturating_sub(s.chars().count());
-                let padding: String = std::iter::repeat_n(ch, pad_len).collect();
+                let padding = std::iter::repeat_n(ch, pad_len).collect::<String>();
                 Ok(Value::Str(format!("{padding}{s}").into()))
             }
             "pad_end" => {
@@ -450,11 +449,11 @@ impl<'v> Evaluator<'v> {
                     .and_then(|v| v.to_string().chars().next())
                     .unwrap_or(' ');
                 let pad_len = target.saturating_sub(s.chars().count());
-                let padding: String = std::iter::repeat_n(ch, pad_len).collect();
+                let padding = std::iter::repeat_n(ch, pad_len).collect::<String>();
                 Ok(Value::Str(format!("{s}{padding}").into()))
             }
             "concat" => {
-                let parts: Vec<String> = args.iter().map(|v| v.to_string()).collect();
+                let parts = args.iter().map(|v| v.to_string()).collect::<Vec<_>>();
                 Ok(Value::Str(parts.join("").into()))
             }
             "title" => {
@@ -702,7 +701,7 @@ impl<'v> Evaluator<'v> {
                     return Err("join_list requires a list".to_string());
                 };
                 let sep = args.get(1).map(|v| v.to_string()).unwrap_or_default();
-                let result: Vec<String> = items.iter().map(|v| v.to_string()).collect();
+                let result = items.iter().map(|v| v.to_string()).collect::<Vec<_>>();
                 Ok(Value::Str(result.join(&sep).into()))
             }
             _ => Err(format!("Unknown list function: {name}")),

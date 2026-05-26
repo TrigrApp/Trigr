@@ -242,7 +242,7 @@ fn preview_script(source: String, args: Vec<String>) -> String {
 #[tauri::command]
 fn export_data(manager: State<Mutex<TriggerManager>>) -> Result<String, String> {
     let m = manager.lock().unwrap();
-    let triggers: Vec<TriggerExport> = m
+    let triggers = m
         .get_triggers()
         .into_iter()
         .map(TriggerExport::from)
@@ -268,8 +268,7 @@ fn export_data_to_file(manager: State<Mutex<TriggerManager>>, path: String) -> R
 
 #[tauri::command]
 fn import_data(manager: State<Mutex<TriggerManager>>, json: String) -> Result<String, String> {
-    let data: ExportData =
-        serde_json::from_str(&json).map_err(|e| format!("Invalid format: {e}"))?;
+    let data = serde_json::from_str::<ExportData>(&json).map_err(|e| format!("Invalid format: {e}"))?;
     let m = manager.lock().unwrap();
 
     let trigger_count = data.triggers.len();

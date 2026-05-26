@@ -312,7 +312,7 @@ impl<'t> Parser<'t> {
 
         if self.match_token(&TokenKind::Number) {
             let lexeme = self.tokens[self.pos - 1].lexeme.clone();
-            let n: f64 = lexeme.parse().map_err(|e| format!("Invalid number: {e}"))?;
+            let n = lexeme.parse().map_err(|e| format!("Invalid number: {e}"))?;
             return Ok(Expr::Literal(Value::Num(n)));
         }
 

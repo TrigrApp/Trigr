@@ -154,7 +154,7 @@ impl PackageManager {
 
     pub fn get_package_triggers(&self) -> Vec<Trigger> {
         let state = self.state.read().unwrap();
-        let installed_ids: Vec<String> = state.installed.clone();
+        let installed_ids = state.installed.clone();
         drop(state);
 
         let mut triggers = vec![];
