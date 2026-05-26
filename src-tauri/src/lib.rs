@@ -5,7 +5,7 @@ mod settings;
 mod trigger;
 
 use package::PackageManager;
-use std::{borrow::Cow, ffi::CString, fs::{self, File}, io::BufReader, path::PathBuf, ptr::null_mut, sync::{Arc, Mutex}};
+use std::{borrow::Cow, ffi::CString, fs::{self, File}, io::{BufReader, BufWriter}, path::PathBuf, ptr::null_mut, sync::{Arc, Mutex}};
 use tauri::{menu::Menu, tray::TrayIconBuilder, Manager, State};
 use trigger::{GlobalVar, TriggerManager, TriggerVar};
 use uuid::Uuid;
@@ -32,12 +32,11 @@ impl AppSettings {
     }
 
     fn save(&self, path: &PathBuf) -> Result<(), Cow<'static, str>> {
-        let content = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        fs::write(path, content).map_err(|e| e.to_string())?;
-        Ok(())
+
+        serde_json::to_writer_pretty(BufWriter::new(File::open(path).map_err(|e| e.to_string())?), self).map_err(|e| e.to_string().into())
     }
 }
 

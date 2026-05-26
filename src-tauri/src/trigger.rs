@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::BufReader, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::{BufReader, BufWriter}, path::PathBuf, sync::{Arc, RwLock}};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,12 +77,11 @@ impl TriggerManager {
         let data = TriggerFileData {
             triggers: triggers.clone(),
         };
-        let content = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
         if let Some(parent) = self.trigger_file_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        fs::write(&self.trigger_file_path, content).map_err(|e| e.to_string())?;
-        Ok(())
+
+        serde_json::to_writer_pretty(BufWriter::new(File::open(&self.trigger_file_path).map_err(|e| e.to_string())?), &data).map_err(|e| e.to_string().into())
     }
 
     fn save_global_vars(&self) -> Result<(), Cow<'static, str>> {
@@ -90,12 +89,11 @@ impl TriggerManager {
         let data = GlobalVarFileData {
             global_vars: global_vars.clone(),
         };
-        let content = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
         if let Some(parent) = self.global_var_file_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        fs::write(&self.global_var_file_path, content).map_err(|e| e.to_string())?;
-        Ok(())
+
+        serde_json::to_writer_pretty(BufWriter::new(File::open(&self.global_var_file_path).map_err(|e| e.to_string())?), &data).map_err(|e| e.to_string().into())
     }
 
     pub fn get_triggers(&self) -> Vec<Trigger> {

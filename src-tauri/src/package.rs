@@ -1,6 +1,6 @@
 use crate::trigger::Trigger;
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::BufReader, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::{BufReader, BufWriter}, path::PathBuf, sync::{Arc, RwLock}};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Package {
@@ -52,8 +52,8 @@ impl PackageManager {
 
     fn save(&self) -> Result<(), Cow<'static, str>> {
         let state = self.state.read().map_err(|e| e.to_string())?;
-        let content = serde_json::to_string_pretty(&*state).map_err(|e| e.to_string())?;
-        fs::write(&self.file_path, content).map_err(|e| e.to_string().into())
+
+        serde_json::to_writer_pretty(BufWriter::new(File::open(&self.file_path).map_err(|e| e.to_string())?), &*state).map_err(|e| e.to_string().into())
     }
 
     pub fn get_available_packages(&self) -> Vec<Package> {
