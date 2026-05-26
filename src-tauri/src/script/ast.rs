@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, fmt::{self, Display, Formatter}};
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -95,27 +95,6 @@ pub enum Value {
 }
 
 impl Value {
-    pub fn to_string(&self) -> String {
-        match self {
-            Value::Num(n) => {
-                if n.fract() == 0.0 && n.abs() < 1e15 {
-                    format!("{}", *n as i64)
-                } else {
-                    format!("{n}")
-                }
-            }
-            Value::Str(s) => s.clone(),
-            Value::Bool(b) => b.to_string(),
-            Value::Nil => String::new(),
-            Value::List(items) => {
-                let strs: Vec<String> = items.iter().map(|v| v.to_string()).collect();
-                strs.join(", ")
-            }
-            Value::Map(_) => "[map]".to_string(),
-            Value::Fn { .. } => "[function]".to_string(),
-        }
-    }
-
     pub fn as_num(&self) -> Option<f64> {
         match self {
             Value::Num(n) => Some(*n),
@@ -124,7 +103,7 @@ impl Value {
         }
     }
 
-    pub fn as_bool(&self) -> bool {
+    pub const fn as_bool(&self) -> bool {
         match self {
             Value::Bool(b) => *b,
             Value::Num(n) => *n != 0.0,
@@ -132,6 +111,38 @@ impl Value {
             Value::Nil => false,
             Value::Fn { .. } => true,
             _ => true,
+        }
+    }
+}
+
+impl Display for Value {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Num(n) => {
+                if n.fract() == 0.0 && n.abs() < 1e15 {
+                    write!(f, "{}", *n as i64)
+                } else {
+                    Display::fmt(n, f)
+                }
+            }
+            Value::Str(s) => Display::fmt(s, f),
+            Value::Bool(b) => Display::fmt(b, f),
+            Value::Nil => Ok(()),
+            Value::List(items) => {
+                if !items.is_empty() {
+                    let last_index = items.len() - 1;
+
+                    for item in items.iter().take(last_index) {
+                        Display::fmt(item, f)?;
+                    }
+
+                    Display::fmt(&items[last_index], f)
+                } else {
+                    Ok(())
+                }
+            }
+            Value::Map(_) => f.write_str("[map]"),
+            Value::Fn { .. } => f.write_str("[function]"),
         }
     }
 }

@@ -141,9 +141,9 @@ impl Evaluator {
 
                 (Value::Num(a), Value::Str(b)) => Ok(Value::Str(format!("{a}{b}"))),
 
-                (Value::Str(a), _) => Ok(Value::Str(format!("{a}{}", r.to_string()))),
+                (Value::Str(a), _) => Ok(Value::Str(format!("{a}{r}"))),
 
-                (_, Value::Str(b)) => Ok(Value::Str(format!("{}{b}", l.to_string()))),
+                (_, Value::Str(b)) => Ok(Value::Str(format!("{l}{b}"))),
 
                 _ => Err(format!("Cannot add {l:?} and {r:?}")),
             },
