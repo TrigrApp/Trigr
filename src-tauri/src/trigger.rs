@@ -282,12 +282,12 @@ impl TriggerManager {
         let global_vars = self.get_enabled_global_vars();
         for gv in &global_vars {
             let value = evaluate_script_with_args(&gv.script, &var_values, args);
-            var_values.insert(gv.name.clone(), value.into());
+            var_values.insert(gv.name.clone(), value);
         }
 
         for tv in &trigger.vars {
             let value = evaluate_script_with_args(&tv.script, &var_values, args);
-            var_values.insert(tv.name.clone(), value.into());
+            var_values.insert(tv.name.clone(), value);
         }
 
         for (name, value) in &var_values {
@@ -322,8 +322,9 @@ fn resolve_trill_expressions(
             let mut expr = String::new();
             let mut found_close = false;
             while let Some(&ch) = chars.peek() {
+                chars.next();
+
                 if ch == '}' {
-                    chars.next();
                     if chars.peek() == Some(&'}') {
                         chars.next();
                         found_close = true;
@@ -333,9 +334,9 @@ fn resolve_trill_expressions(
                     }
                 } else {
                     expr.push(ch);
-                    chars.next();
                 }
             }
+
             if found_close {
                 let trimmed = expr.trim();
                 let val = evaluate_script_with_args(trimmed, context, args);
@@ -370,7 +371,7 @@ fn evaluate_script_with_args(
     for (i, arg) in args.iter().enumerate() {
         ctx.insert(format!("_arg_{i}"), arg.clone());
     }
-    ctx.insert("_args_len".to_string(), args.len().to_string().into());
+    ctx.insert("_args_len".to_string(), args.len().to_string());
 
     match crate::script::evaluate_with_args(script, &ctx, args) {
         Ok(val) => val,
@@ -378,7 +379,7 @@ fn evaluate_script_with_args(
     }
 }
 
-const DATE_REPLACEMENTS: [(&'static str, &'static str); 11] = [
+const DATE_REPLACEMENTS: [(&str, &str); 11] = [
     ("{{date}}", "%Y-%m-%d"),
     ("{{time}}", "%H:%M:%S"),
     ("{{datetime}}", "%Y-%m-%d %H:%M:%S"),

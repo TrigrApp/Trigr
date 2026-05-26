@@ -1,6 +1,6 @@
 pub use crate::script::ast::Value;
 use crate::script::ast::*;
-use std::{borrow::Cow, collections::HashMap};
+use std::{borrow::Cow, collections::HashMap, slice};
 
 #[derive(Default)]
 pub struct Evaluator<'v> {
@@ -45,10 +45,8 @@ impl<'v> Evaluator<'v> {
                         break;
                     }
                 }
-                if !matched {
-                    if let Some(def) = default {
-                        result = self.evaluate(def)?;
-                    }
+                if !matched && let Some(def) = default {
+                    result = self.evaluate(def)?;
                 }
                 Ok(result)
             }
@@ -96,7 +94,7 @@ impl<'v> Evaluator<'v> {
                         Err("Can only pipe into functions".into())
                     }
                 } else if let Expr::Var(name) = right.as_ref() {
-                    let res = self.call_builtin(name, &[left_val.clone()]);
+                    let res = self.call_builtin(name, slice::from_ref(&left_val));
                     match res {
                         Ok(v) => Ok(v),
                         Err(_) => {
@@ -621,7 +619,7 @@ impl<'v> Evaluator<'v> {
             "map" => {
                 let items = match args.first() {
                     Some(Value::List(items)) => items.clone(),
-                    v => v.map(|v| v.clone()).map(|v| vec![v]).unwrap_or_default(),
+                    v => v.cloned().map(|v| vec![v]).unwrap_or_default(),
                 };
                 let fn_val = args
                     .get(1)
@@ -653,7 +651,7 @@ impl<'v> Evaluator<'v> {
             "filter" => {
                 let items = match args.first() {
                     Some(Value::List(items)) => items.clone(),
-                    v => v.map(|v| v.clone()).map(|v| vec![v]).unwrap_or_default(),
+                    v => v.cloned().map(|v| vec![v]).unwrap_or_default(),
                 };
                 let fn_val = args
                     .get(1)
@@ -693,7 +691,7 @@ impl<'v> Evaluator<'v> {
                     Some(Value::List(items)) => items.clone(),
                     _ => return Err("sort requires a list".into()),
                 };
-                items.sort_by(|a, b| a.to_string().cmp(&b.to_string()));
+                items.sort_by_key(|x| x.to_string());
                 Ok(Value::List(items))
             }
             "join_list" => {

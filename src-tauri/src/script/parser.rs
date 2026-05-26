@@ -410,18 +410,14 @@ impl<'t> Parser<'t> {
             }
         }
 
-        if self.check(&TokenKind::Ident) {
-            if self.pos + 1 < self.tokens.len()
-                && self.tokens[self.pos + 1].kind == TokenKind::Arrow
-            {
-                let name = self.advance().lexeme.clone();
-                self.advance();
-                let body = self.parse_pipe()?;
-                return Ok(Expr::Fn {
-                    params: vec![name],
-                    body: Box::new(body),
-                });
-            }
+        if self.check(&TokenKind::Ident) && self.pos + 1 < self.tokens.len() && self.tokens[self.pos + 1].kind == TokenKind::Arrow {
+            let name = self.advance().lexeme.clone();
+            self.advance();
+            let body = self.parse_pipe()?;
+            return Ok(Expr::Fn {
+                params: vec![name],
+                body: Box::new(body),
+            });
         }
 
         if self.match_token(&TokenKind::Fn) {
