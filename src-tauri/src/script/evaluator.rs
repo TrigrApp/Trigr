@@ -323,7 +323,7 @@ impl<'v> Evaluator<'v> {
             }
             "replace" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("replace requires 3 arguments"))?
                     .to_string();
                 let from = args
@@ -337,7 +337,7 @@ impl<'v> Evaluator<'v> {
                 Ok(Value::Str(s.replace(&from, &to).into()))
             }
             "slice" => {
-                let s = args.get(0).ok_or(Cow::Borrowed("slice requires 3 arguments"))?.to_string();
+                let s = args.first().ok_or(Cow::Borrowed("slice requires 3 arguments"))?.to_string();
                 let start = args
                     .get(1)
                     .and_then(|v| v.as_num())
@@ -353,14 +353,14 @@ impl<'v> Evaluator<'v> {
                 Ok(Value::Str(chars[start..end].iter().collect::<String>().into()))
             }
             "split" => {
-                let s = args.get(0).ok_or(Cow::Borrowed("split requires 2 arguments"))?.to_string();
+                let s = args.first().ok_or(Cow::Borrowed("split requires 2 arguments"))?.to_string();
                 let delim = args.get(1).ok_or(Cow::Borrowed("split requires a delimiter"))?.to_string();
                 let parts = s.split(&delim).map(|p| Value::Str(p.to_string().into())).collect();
                 Ok(Value::List(parts))
             }
             "contains" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("contains requires 2 arguments"))?
                     .to_string();
                 let sub = args
@@ -371,7 +371,7 @@ impl<'v> Evaluator<'v> {
             }
             "starts_with" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("starts_with requires 2 arguments"))?
                     .to_string();
                 let prefix = args
@@ -382,7 +382,7 @@ impl<'v> Evaluator<'v> {
             }
             "ends_with" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("ends_with requires 2 arguments"))?
                     .to_string();
                 let suffix = args
@@ -393,7 +393,7 @@ impl<'v> Evaluator<'v> {
             }
             "substr" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("substr requires 3 arguments"))?
                     .to_string();
                 let start = args
@@ -420,7 +420,7 @@ impl<'v> Evaluator<'v> {
             },
             "pad_start" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("pad_start requires string and length"))?
                     .to_string();
                 let target = args
@@ -437,7 +437,7 @@ impl<'v> Evaluator<'v> {
             }
             "pad_end" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("pad_end requires string and length"))?
                     .to_string();
                 let target = args
@@ -545,7 +545,7 @@ impl<'v> Evaluator<'v> {
             }
             "clamp" => {
                 let v = args
-                    .get(0)
+                    .first()
                     .and_then(|a| a.as_num())
                     .ok_or(Cow::Borrowed("clamp requires numbers"))?;
                 let lo = args
@@ -726,7 +726,7 @@ impl<'v> Evaluator<'v> {
             }
             "date_add" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("date_add requires date string and days"))?
                     .to_string();
                 let days = args
@@ -749,7 +749,7 @@ impl<'v> Evaluator<'v> {
             }
             "date_format" => {
                 let s = args
-                    .get(0)
+                    .first()
                     .ok_or(Cow::Borrowed("date_format requires date and format"))?
                     .to_string();
                 let fmt = args
