@@ -215,7 +215,7 @@ impl<'v> Evaluator<'v> {
         }
     }
 
-    fn eval_call<'a, 'e>(&mut self, callee: &'e Expr<'v>, args: &'a [Expr<'v>]) -> Result<Value<'v>, String> {
+    fn eval_call<'e>(&mut self, callee: &'e Expr<'v>, args: &'e [Expr<'v>]) -> Result<Value<'v>, String> {
         let mut arg_values = vec![];
         for a in args {
             arg_values.push(self.evaluate(a)?);
@@ -228,10 +228,10 @@ impl<'v> Evaluator<'v> {
         self.call_builtin(func_name, &arg_values)
     }
 
-    fn eval_call_with_values<'a>(
+    fn eval_call_with_values<'e>(
         &mut self,
         func_name: &str,
-        arg_values: &'a [Value<'v>],
+        arg_values: &'e [Value<'v>],
     ) -> Result<Value<'v>, String> {
         self.call_builtin(func_name, arg_values)
     }
@@ -272,7 +272,7 @@ impl<'v> Evaluator<'v> {
         }
     }
 
-    fn call_builtin<'a>(&mut self, name: &str, args: &'a [Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_builtin<'e>(&mut self, name: &str, args: &'e [Value<'v>]) -> Result<Value<'v>, String> {
         match name {
             "upper" | "lower" | "trim" | "trim_start" | "trim_end" | "len" | "length"
             | "repeat" | "replace" | "slice" | "split" | "contains" | "starts_with"
@@ -577,7 +577,7 @@ impl<'v> Evaluator<'v> {
         }
     }
 
-    fn call_list<'a>(&mut self, name: &str, args: &'a [Value<'v>]) -> Result<Value<'v>, String> {
+    fn call_list<'e>(&mut self, name: &str, args: &'e [Value<'v>]) -> Result<Value<'v>, String> {
         match name {
             "list" => Ok(Value::List(args.to_vec())),
             "choice" => {
