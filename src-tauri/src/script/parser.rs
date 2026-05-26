@@ -2,24 +2,25 @@ use crate::script::{
     ast::*,
     lexer::{Token, TokenKind},
 };
+use std::borrow::Cow;
 
-pub struct Parser {
-    tokens: Vec<Token>,
+pub struct Parser<'t> {
+    tokens: Vec<Token<'t>>,
     pos: usize,
 }
 
-impl Parser {
-    pub const fn new(tokens: Vec<Token>) -> Self {
+impl<'t> Parser<'t> {
+    pub const fn new(tokens: Vec<Token<'t>>) -> Self {
         Self { tokens, pos: 0 }
     }
 
-    pub fn parse(&mut self) -> Result<Expr, String> {
+    pub fn parse(&mut self) -> Result<Expr<'t>, String> {
         let expr = self.parse_pipe()?;
         self.consume(&TokenKind::Eof, "end of expression")?;
         Ok(expr)
     }
 
-    fn parse_pipe(&mut self) -> Result<Expr, String> {
+    fn parse_pipe(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_if()?;
         while self.match_token(&TokenKind::Pipe) {
             let right = self.parse_if()?;
@@ -31,7 +32,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_if(&mut self) -> Result<Expr, String> {
+    fn parse_if(&mut self) -> Result<Expr<'t>, String> {
         if self.match_token(&TokenKind::If) {
             let condition = self.parse_pipe()?;
             self.consume(&TokenKind::Then, "expected 'then' after if condition")?;
@@ -54,7 +55,7 @@ impl Parser {
         self.parse_match()
     }
 
-    fn parse_match(&mut self) -> Result<Expr, String> {
+    fn parse_match(&mut self) -> Result<Expr<'t>, String> {
         if self.match_token(&TokenKind::Match) {
             let value = self.parse_pipe()?;
             self.consume(&TokenKind::LBrace, "expected '{' after match value")?;
@@ -89,7 +90,7 @@ impl Parser {
         self.parse_let()
     }
 
-    fn parse_let(&mut self) -> Result<Expr, String> {
+    fn parse_let(&mut self) -> Result<Expr<'t>, String> {
         if self.match_token(&TokenKind::Let) {
             let name = self.consume_ident()?;
             self.consume(&TokenKind::Eq, "expected '=' after let name")?;
@@ -105,7 +106,7 @@ impl Parser {
         self.parse_assignment()
     }
 
-    fn parse_assignment(&mut self) -> Result<Expr, String> {
+    fn parse_assignment(&mut self) -> Result<Expr<'t>, String> {
         let expr = self.parse_or()?;
         if self.match_token(&TokenKind::Eq) {
             match expr {
@@ -125,7 +126,7 @@ impl Parser {
         }
     }
 
-    fn parse_or(&mut self) -> Result<Expr, String> {
+    fn parse_or(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_and()?;
         while self.match_token(&TokenKind::Or) {
             let right = self.parse_and()?;
@@ -134,7 +135,7 @@ impl Parser {
                 left: Box::new(expr),
                 op: BinaryOp::Add,
                 right: Box::new(Expr::Call {
-                    callee: Box::new(Expr::Var("__builtin_or".to_string())),
+                    callee: Box::new(Expr::Var("__builtin_or".into())),
                     args: vec![left, right],
                 }),
             };
@@ -142,7 +143,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_and(&mut self) -> Result<Expr, String> {
+    fn parse_and(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_equality()?;
         while self.match_token(&TokenKind::And) {
             let right = self.parse_equality()?;
@@ -151,7 +152,7 @@ impl Parser {
                 left: Box::new(expr),
                 op: BinaryOp::Add,
                 right: Box::new(Expr::Call {
-                    callee: Box::new(Expr::Var("__builtin_and".to_string())),
+                    callee: Box::new(Expr::Var("__builtin_and".into())),
                     args: vec![left, right],
                 }),
             };
@@ -159,7 +160,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_equality(&mut self) -> Result<Expr, String> {
+    fn parse_equality(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_comparison()?;
         while self.match_token(&TokenKind::Eq) || self.match_token(&TokenKind::Ne) {
             let op = if self.tokens[self.pos - 1].kind == TokenKind::Eq {
@@ -177,7 +178,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_comparison(&mut self) -> Result<Expr, String> {
+    fn parse_comparison(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_addition()?;
         while self.match_token(&TokenKind::Lt)
             || self.match_token(&TokenKind::Gt)
@@ -201,7 +202,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_addition(&mut self) -> Result<Expr, String> {
+    fn parse_addition(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_multiplication()?;
         while self.match_token(&TokenKind::Plus) || self.match_token(&TokenKind::Minus) {
             let op = if self.tokens[self.pos - 1].kind == TokenKind::Plus {
@@ -219,7 +220,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_multiplication(&mut self) -> Result<Expr, String> {
+    fn parse_multiplication(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_unary()?;
         while self.match_token(&TokenKind::Star)
             || self.match_token(&TokenKind::Slash)
@@ -241,7 +242,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, String> {
+    fn parse_unary(&mut self) -> Result<Expr<'t>, String> {
         if self.match_token(&TokenKind::Not) {
             let expr = self.parse_unary()?;
             return Ok(Expr::Unary {
@@ -259,7 +260,7 @@ impl Parser {
         self.parse_call()
     }
 
-    fn parse_call(&mut self) -> Result<Expr, String> {
+    fn parse_call(&mut self) -> Result<Expr<'t>, String> {
         let mut expr = self.parse_primary()?;
 
         loop {
@@ -298,7 +299,7 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, String> {
+    fn parse_primary(&mut self) -> Result<Expr<'t>, String> {
         if self.match_token(&TokenKind::True) {
             return Ok(Expr::Literal(Value::Bool(true)));
         }
@@ -453,11 +454,11 @@ impl Parser {
         ))
     }
 
-    fn peek(&self) -> &Token {
+    fn peek(&'t self) -> &'t Token<'t> {
         &self.tokens[self.pos]
     }
 
-    fn advance(&mut self) -> Token {
+    fn advance(&mut self) -> Token<'t> {
         if !self.is_at_end() {
             self.pos += 1;
         }
@@ -481,7 +482,7 @@ impl Parser {
         }
     }
 
-    fn consume(&mut self, kind: &TokenKind, message: &str) -> Result<Token, String> {
+    fn consume(&mut self, kind: &TokenKind, message: &str) -> Result<Token<'t>, String> {
         if self.check(kind) {
             Ok(self.advance())
         } else {
@@ -493,7 +494,7 @@ impl Parser {
         }
     }
 
-    fn consume_ident(&mut self) -> Result<String, String> {
+    fn consume_ident(&mut self) -> Result<Cow<'t, str>, String> {
         let token = self.consume(&TokenKind::Ident, "identifier")?;
         Ok(token.lexeme)
     }

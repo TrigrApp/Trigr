@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     Ident,
@@ -46,15 +48,18 @@ pub enum TokenKind {
 }
 
 #[derive(Debug, Clone)]
-pub struct Token {
+pub struct Token<'l> {
     pub kind: TokenKind,
-    pub lexeme: String,
+    pub lexeme: Cow<'l, str>,
     pub line: usize,
 }
 
-impl Token {
-    pub const fn new(kind: TokenKind, lexeme: String, line: usize) -> Self {
-        Self { kind, lexeme, line }
+impl<'l> Token<'l> {
+    pub fn new<L>(kind: TokenKind, lexeme: L, line: usize) -> Self
+    where
+        L: Into<Cow<'l, str>>,
+    {
+        Self { kind, lexeme: lexeme.into(), line }
     }
 }
 
@@ -73,7 +78,7 @@ impl Lexer {
         }
     }
 
-    pub fn tokenize(&mut self) -> Result<Vec<Token>, String> {
+    pub fn tokenize<'t>(&mut self) -> Result<Vec<Token<'t>>, String> {
         let mut tokens = vec![];
         while !self.is_at_end() {
             let token = self.scan_token()?;
@@ -81,11 +86,11 @@ impl Lexer {
                 tokens.push(t);
             }
         }
-        tokens.push(Token::new(TokenKind::Eof, String::new(), self.line));
+        tokens.push(Token::new(TokenKind::Eof, "", self.line));
         Ok(tokens)
     }
 
-    fn scan_token(&mut self) -> Result<Option<Token>, String> {
+    fn scan_token<'t>(&mut self) -> Result<Option<Token<'t>>, String> {
         self.skip_whitespace();
         if self.is_at_end() {
             return Ok(None);
@@ -97,63 +102,63 @@ impl Lexer {
         match ch {
             '(' => Ok(Some(Token::new(
                 TokenKind::LParen,
-                "(".to_string(),
+                "(",
                 self.line,
             ))),
             ')' => Ok(Some(Token::new(
                 TokenKind::RParen,
-                ")".to_string(),
+                ")",
                 self.line,
             ))),
             '{' => Ok(Some(Token::new(
                 TokenKind::LBrace,
-                "{".to_string(),
+                "{",
                 self.line,
             ))),
             '}' => Ok(Some(Token::new(
                 TokenKind::RBrace,
-                "}".to_string(),
+                "}",
                 self.line,
             ))),
             '[' => Ok(Some(Token::new(
                 TokenKind::LBracket,
-                "[".to_string(),
+                "[",
                 self.line,
             ))),
             ']' => Ok(Some(Token::new(
                 TokenKind::RBracket,
-                "]".to_string(),
+                "]",
                 self.line,
             ))),
             ',' => Ok(Some(Token::new(
                 TokenKind::Comma,
-                ",".to_string(),
+                ",",
                 self.line,
             ))),
-            '.' => Ok(Some(Token::new(TokenKind::Dot, ".".to_string(), self.line))),
+            '.' => Ok(Some(Token::new(TokenKind::Dot, ".", self.line))),
             ';' => Ok(Some(Token::new(
                 TokenKind::Semicolon,
-                ";".to_string(),
+                ";",
                 self.line,
             ))),
             ':' => Ok(Some(Token::new(
                 TokenKind::Colon,
-                ":".to_string(),
+                ":",
                 self.line,
             ))),
             '+' => Ok(Some(Token::new(
                 TokenKind::Plus,
-                "+".to_string(),
+                "+",
                 self.line,
             ))),
             '-' => Ok(Some(if self.match_next('>') {
-                Token::new(TokenKind::Arrow, "->".to_string(), self.line)
+                Token::new(TokenKind::Arrow, "->", self.line)
             } else {
-                Token::new(TokenKind::Minus, "-".to_string(), self.line)
+                Token::new(TokenKind::Minus, "-", self.line)
             })),
             '*' => Ok(Some(Token::new(
                 TokenKind::Star,
-                "*".to_string(),
+                "*",
                 self.line,
             ))),
             '/' => Ok(if self.match_next('/') {
@@ -163,40 +168,40 @@ impl Lexer {
                 self.skip_block_comment()?;
                 None
             } else {
-                Some(Token::new(TokenKind::Slash, "/".to_string(), self.line))
+                Some(Token::new(TokenKind::Slash, "/", self.line))
             }),
             '%' => Ok(Some(Token::new(
                 TokenKind::Percent,
-                "%".to_string(),
+                "%",
                 self.line,
             ))),
-            '|' => Ok(Some(Token::new(TokenKind::Pipe, "|".to_string(), self.line))),
+            '|' => Ok(Some(Token::new(TokenKind::Pipe, "|", self.line))),
             '&' => Err(format!("Unexpected character '&' at line {}", self.line)),
             '!' => Ok(Some(if self.match_next('=') {
-                Token::new(TokenKind::Ne, "!=".to_string(), self.line)
+                Token::new(TokenKind::Ne, "!=", self.line)
             } else {
                 return Err(format!("Unexpected character '!' at line {}. Did you mean 'not'?", self.line));
             })),
             '=' => Ok(Some(if self.match_next('=') {
-                Token::new(TokenKind::Eq, "==".to_string(), self.line)
+                Token::new(TokenKind::Eq, "==", self.line)
             } else if self.match_next('>') {
-                Token::new(TokenKind::Arrow, "=>".to_string(), self.line)
+                Token::new(TokenKind::Arrow, "=>", self.line)
             } else {
-                Token::new(TokenKind::Eq, "=".to_string(), self.line)
+                Token::new(TokenKind::Eq, "=", self.line)
             })),
             '<' => Ok(Some(if self.match_next('=') {
-                Token::new(TokenKind::Le, "<=".to_string(), self.line)
+                Token::new(TokenKind::Le, "<=", self.line)
             } else {
-                Token::new(TokenKind::Lt, "<".to_string(), self.line)
+                Token::new(TokenKind::Lt, "<", self.line)
             })),
             '>' => Ok(Some(if self.match_next('=') {
-                Token::new(TokenKind::Ge, ">=".to_string(), self.line)
+                Token::new(TokenKind::Ge, ">=", self.line)
             } else {
-                Token::new(TokenKind::Gt, ">".to_string(), self.line)
+                Token::new(TokenKind::Gt, ">", self.line)
             })),
             '\n' => Ok(Some(Token::new(
                 TokenKind::Newline,
-                "\n".to_string(),
+                "\n",
                 self.line,
             ))),
             '"' => Ok(Some(self.read_string()?)),
@@ -278,7 +283,7 @@ impl Lexer {
         Err(format!("Unterminated block comment at line {}", self.line))
     }
 
-    fn read_string(&mut self) -> Result<Token, String> {
+    fn read_string<'t>(&mut self) -> Result<Token<'t>, String> {
         let mut s = String::new();
         while !self.is_at_end() && self.peek() != '"' {
             if self.peek() == '\\' {
@@ -306,7 +311,7 @@ impl Lexer {
         Ok(Token::new(TokenKind::String, s, self.line))
     }
 
-    fn read_char_literal(&mut self) -> Result<Token, String> {
+    fn read_char_literal<'t>(&mut self) -> Result<Token<'t>, String> {
         let mut s = String::new();
         if !self.is_at_end() && self.peek() != '\'' {
             if self.peek() == '\\' {
@@ -328,7 +333,7 @@ impl Lexer {
         Ok(Token::new(TokenKind::String, s, self.line))
     }
 
-    fn read_number(&mut self, start: char) -> Token {
+    fn read_number<'t>(&mut self, start: char) -> Token<'t> {
         let mut s = String::new();
         s.push(start);
         let mut has_dot = false;
@@ -346,7 +351,7 @@ impl Lexer {
         Token::new(TokenKind::Number, s, self.line)
     }
 
-    fn read_ident(&mut self, start: char) -> Token {
+    fn read_ident<'t>(&mut self, start: char) -> Token<'t> {
         let mut s = String::new();
         s.push(start);
         while !self.is_at_end() {

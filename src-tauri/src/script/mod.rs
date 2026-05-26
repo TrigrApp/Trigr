@@ -25,19 +25,19 @@ pub fn evaluate_with_args(source: &str, context: &HashMap<String, String>, args:
     let mut evaluator = Evaluator::default();
 
     for (key, value) in context {
-        evaluator.env.insert(key.clone(), if key == "_args_len" {
-            Value::Str(value.clone())
+        evaluator.env.insert(key.as_str().into(), if key == "_args_len" {
+            Value::Str(value.as_str().into())
         } else {
             if let Ok(n) = value.parse::<f64>() {
                 Value::Num(n)
             } else {
-                Value::Str(value.clone())
+                Value::Str(value.as_str().into())
             }
         });
     }
 
-    let args_values: Vec<Value> = args.iter().map(|a| Value::Str(a.clone())).collect();
-    evaluator.env.insert("args".to_string(), Value::List(args_values));
+    let args_values: Vec<Value> = args.iter().map(|a| Value::Str(a.as_str().into())).collect();
+    evaluator.env.insert("args".into(), Value::List(args_values));
 
     let result = evaluator.evaluate(&expr)?;
     Ok(result.to_string())

@@ -1,14 +1,14 @@
 pub use crate::script::ast::Value;
 use crate::script::ast::*;
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 #[derive(Default)]
-pub struct Evaluator {
-    pub env: HashMap<String, Value>,
+pub struct Evaluator<'v> {
+    pub env: HashMap<Cow<'v, str>, Value<'v>>,
 }
 
-impl Evaluator {
-    pub fn evaluate(&mut self, expr: &Expr) -> Result<Value, String> {
+impl<'v> Evaluator<'v> {
+    pub fn evaluate<'e>(&mut self, expr: &'e Expr<'v>) -> Result<Value<'v>, String> {
         match expr {
             Expr::Literal(v) => Ok(v.clone()),
             Expr::Var(name) => self
@@ -100,16 +100,16 @@ impl Evaluator {
                     match res {
                         Ok(v) => Ok(v),
                         Err(_) => {
-                            self.env.insert("__pipe_input".to_string(), left_val);
+                            self.env.insert("__pipe_input".into(), left_val);
                             let result = self.evaluate(right)?;
-                            self.env.remove("__pipe_input");
+                            self.env.remove(&Cow::Borrowed("__pipe_input"));
                             Ok(result)
                         }
                     }
                 } else {
-                    self.env.insert("__pipe_input".to_string(), left_val);
+                    self.env.insert("__pipe_input".into(), left_val);
                     let result = self.evaluate(right)?;
-                    self.env.remove("__pipe_input");
+                    self.env.remove(&Cow::Borrowed("__pipe_input"));
                     Ok(result)
                 }
             }
@@ -129,7 +129,7 @@ impl Evaluator {
         }
     }
 
-    fn eval_binary(&mut self, left: &Expr, op: &BinaryOp, right: &Expr) -> Result<Value, String> {
+    fn eval_binary<'e>(&mut self, left: &'e Expr<'v>, op: &'e BinaryOp, right: &'e Expr<'v>) -> Result<Value<'v>, String> {
         let l = self.evaluate(left)?;
         let r = self.evaluate(right)?;
 
@@ -137,13 +137,13 @@ impl Evaluator {
             BinaryOp::Add => match (&l, &r) {
                 (Value::Num(a), Value::Num(b)) => Ok(Value::Num(a + b)),
 
-                (Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{a}{b}"))),
+                (Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{a}{b}").into())),
 
-                (Value::Num(a), Value::Str(b)) => Ok(Value::Str(format!("{a}{b}"))),
+                (Value::Num(a), Value::Str(b)) => Ok(Value::Str(format!("{a}{b}").into())),
 
-                (Value::Str(a), _) => Ok(Value::Str(format!("{a}{}", r.to_string()))),
+                (Value::Str(a), _) => Ok(Value::Str(format!("{a}{}", r.to_string()).into())),
 
-                (_, Value::Str(b)) => Ok(Value::Str(format!("{}{b}", l.to_string()))),
+                (_, Value::Str(b)) => Ok(Value::Str(format!("{}{b}", l.to_string()).into())),
 
                 _ => Err(format!("Cannot add {l:?} and {r:?}")),
             },
@@ -204,7 +204,7 @@ impl Evaluator {
         }
     }
 
-    fn eval_unary(&mut self, op: &UnaryOp, expr: &Expr) -> Result<Value, String> {
+    fn eval_unary<'e>(&mut self, op: &'e UnaryOp, expr: &'e Expr<'v>) -> Result<Value<'v>, String> {
         let v = self.evaluate(expr)?;
         match op {
             UnaryOp::Not => Ok(Value::Bool(!v.as_bool())),
@@ -215,7 +215,7 @@ impl Evaluator {
         }
     }
 
-    fn eval_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<Value, String> {
+    fn eval_call<'a, 'e>(&mut self, callee: &'e Expr<'v>, args: &'a [Expr<'v>]) -> Result<Value<'v>, String> {
         let mut arg_values = vec![];
         for a in args {
             arg_values.push(self.evaluate(a)?);
@@ -228,15 +228,15 @@ impl Evaluator {
         self.call_builtin(func_name, &arg_values)
     }
 
-    fn eval_call_with_values(
+    fn eval_call_with_values<'a>(
         &mut self,
         func_name: &str,
-        arg_values: &[Value],
-    ) -> Result<Value, String> {
+        arg_values: &'a [Value<'v>],
+    ) -> Result<Value<'v>, String> {
         self.call_builtin(func_name, arg_values)
     }
 
-    fn eval_index(&mut self, target: &Expr, index: &Expr) -> Result<Value, String> {
+    fn eval_index<'e>(&mut self, target: &'e Expr<'v>, index: &'e Expr<'v>) -> Result<Value<'v>, String> {
         let t = self.evaluate(target)?;
         let i = self.evaluate(index)?;
 
@@ -261,7 +261,7 @@ impl Evaluator {
                 };
                 chars
                     .get(idx)
-                    .map(|c| Value::Str(c.to_string()))
+                    .map(|c| Value::Str(c.to_string().into()))
                     .ok_or_else(|| format!("Index {n} out of bounds"))
             }
             (Value::Map(map), Value::Str(key)) => map
@@ -272,7 +272,7 @@ impl Evaluator {
         }
     }
 
-    fn call_builtin(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call_builtin<'a>(&mut self, name: &str, args: &'a [Value<'v>]) -> Result<Value<'v>, String> {
         match name {
             "upper" | "lower" | "trim" | "trim_start" | "trim_end" | "len" | "length"
             | "repeat" | "replace" | "slice" | "split" | "contains" | "starts_with"
@@ -294,21 +294,21 @@ impl Evaluator {
                 .env
                 .get(name)
                 .cloned()
-                .unwrap_or(Value::Str(format!("{{{{{name}}}}}")))),
+                .unwrap_or(Value::Str(format!("{{{{{name}}}}}").into()))),
         }
     }
 
-    fn arg1_str(&self, args: &[Value]) -> String {
+    fn arg1_str(&self, args: &[Value<'v>]) -> String {
         args.first().map(|v| v.to_string()).unwrap_or_default()
     }
 
-    fn call_str(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call_str(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
         match name {
-            "upper" => Ok(Value::Str(self.arg1_str(args).to_uppercase())),
-            "lower" => Ok(Value::Str(self.arg1_str(args).to_lowercase())),
-            "trim" => Ok(Value::Str(self.arg1_str(args).trim().to_string())),
-            "trim_start" => Ok(Value::Str(self.arg1_str(args).trim_start().to_string())),
-            "trim_end" => Ok(Value::Str(self.arg1_str(args).trim_end().to_string())),
+            "upper" => Ok(Value::Str(self.arg1_str(args).to_uppercase().into())),
+            "lower" => Ok(Value::Str(self.arg1_str(args).to_lowercase().into())),
+            "trim" => Ok(Value::Str(self.arg1_str(args).trim().to_string().into())),
+            "trim_start" => Ok(Value::Str(self.arg1_str(args).trim_start().to_string().into())),
+            "trim_end" => Ok(Value::Str(self.arg1_str(args).trim_end().to_string().into())),
             "len" | "length" => match args.first() {
                 Some(Value::List(items)) => Ok(Value::Num(items.len() as f64)),
                 Some(Value::Str(s)) => Ok(Value::Num(s.chars().count() as f64)),
@@ -320,7 +320,7 @@ impl Evaluator {
                     .get(1)
                     .and_then(|v| v.as_num())
                     .ok_or("repeat requires a count")? as usize;
-                Ok(Value::Str(s.repeat(n)))
+                Ok(Value::Str(s.repeat(n).into()))
             }
             "replace" => {
                 let s = args
@@ -335,7 +335,7 @@ impl Evaluator {
                     .get(2)
                     .ok_or("replace requires 3 arguments")?
                     .to_string();
-                Ok(Value::Str(s.replace(&from, &to)))
+                Ok(Value::Str(s.replace(&from, &to).into()))
             }
             "slice" => {
                 let s = args.get(0).ok_or("slice requires 3 arguments")?.to_string();
@@ -351,13 +351,13 @@ impl Evaluator {
                 if start > chars.len() || end > chars.len() || start > end {
                     return Err("slice indices out of bounds".to_string());
                 }
-                Ok(Value::Str(chars[start..end].iter().collect()))
+                Ok(Value::Str(chars[start..end].iter().collect::<String>().into()))
             }
             "split" => {
                 let s = args.get(0).ok_or("split requires 2 arguments")?.to_string();
                 let delim = args.get(1).ok_or("split requires a delimiter")?.to_string();
                 let parts: Vec<Value> =
-                    s.split(&delim).map(|p| Value::Str(p.to_string())).collect();
+                    s.split(&delim).map(|p| Value::Str(p.to_string().into())).collect();
                 Ok(Value::List(parts))
             }
             "contains" => {
@@ -409,7 +409,7 @@ impl Evaluator {
                 let chars: Vec<char> = s.chars().collect();
                 let start = start.min(chars.len());
                 let end = (start + len).min(chars.len());
-                Ok(Value::Str(chars[start..end].iter().collect()))
+                Ok(Value::Str(chars[start..end].iter().collect::<String>().into()))
             }
             "reverse" => match args.first() {
                 Some(Value::List(items)) => {
@@ -435,7 +435,7 @@ impl Evaluator {
                     .unwrap_or(' ');
                 let pad_len = target.saturating_sub(s.chars().count());
                 let padding: String = std::iter::repeat_n(ch, pad_len).collect();
-                Ok(Value::Str(format!("{padding}{s}")))
+                Ok(Value::Str(format!("{padding}{s}").into()))
             }
             "pad_end" => {
                 let s = args
@@ -452,11 +452,11 @@ impl Evaluator {
                     .unwrap_or(' ');
                 let pad_len = target.saturating_sub(s.chars().count());
                 let padding: String = std::iter::repeat_n(ch, pad_len).collect();
-                Ok(Value::Str(format!("{s}{padding}")))
+                Ok(Value::Str(format!("{s}{padding}").into()))
             }
             "concat" => {
                 let parts: Vec<String> = args.iter().map(|v| v.to_string()).collect();
-                Ok(Value::Str(parts.join("")))
+                Ok(Value::Str(parts.join("").into()))
             }
             "title" => {
                 let s = self.arg1_str(args);
@@ -473,7 +473,7 @@ impl Evaluator {
                         result.extend(c.to_lowercase());
                     }
                 }
-                Ok(Value::Str(result))
+                Ok(Value::Str(result.into()))
             }
             "join" => {
                 let sep = args.get(1).map(|v| v.to_string()).unwrap_or_default();
@@ -485,13 +485,13 @@ impl Evaluator {
                         .join(&sep),
                     v => v.map(|v| v.to_string()).unwrap_or_default(),
                 };
-                Ok(Value::Str(parts))
+                Ok(Value::Str(parts.into()))
             }
             _ => Err(format!("Unknown string function: {name}")),
         }
     }
 
-    fn call_math(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call_math(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
         match name {
             "to_num" | "number" => {
                 let s = self.arg1_str(args);
@@ -500,7 +500,7 @@ impl Evaluator {
                     .map_err(|_| format!("Cannot convert '{s}' to number"))
             }
             "to_str" | "string" => Ok(Value::Str(
-                args.first().cloned().unwrap_or(Value::Nil).to_string(),
+                args.first().cloned().unwrap_or(Value::Nil).to_string().into(),
             )),
             "floor" => {
                 let n = args
@@ -577,7 +577,7 @@ impl Evaluator {
         }
     }
 
-    fn call_list(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call_list<'a>(&mut self, name: &str, args: &'a [Value<'v>]) -> Result<Value<'v>, String> {
         match name {
             "list" => Ok(Value::List(args.to_vec())),
             "choice" => {
@@ -604,7 +604,7 @@ impl Evaluator {
                 Some(Value::Str(s)) => s
                     .chars()
                     .next()
-                    .map(|c| Value::Str(c.to_string()))
+                    .map(|c| Value::Str(c.to_string().into()))
                     .ok_or_else(|| "Empty string".to_string()),
                 _ => Err("first requires a list or string".to_string()),
             },
@@ -616,7 +616,7 @@ impl Evaluator {
                 Some(Value::Str(s)) => s
                     .chars()
                     .last()
-                    .map(|c| Value::Str(c.to_string()))
+                    .map(|c| Value::Str(c.to_string().into()))
                     .ok_or_else(|| "Empty string".to_string()),
                 _ => Err("last requires a list or string".to_string()),
             },
@@ -644,9 +644,9 @@ impl Evaluator {
                     other => {
                         let fn_name = other.to_string();
                         for item in &items {
-                            self.env.insert("__item".to_string(), item.clone());
+                            self.env.insert("__item".into(), item.clone());
                             results.push(self.call_builtin(&fn_name, std::slice::from_ref(item))?);
-                            self.env.remove("__item");
+                            self.env.remove(&Cow::Borrowed("__item"));
                         }
                     }
                 }
@@ -679,12 +679,12 @@ impl Evaluator {
                     other => {
                         let cond_fn = other.to_string();
                         for item in &items {
-                            self.env.insert("__item".to_string(), item.clone());
+                            self.env.insert("__item".into(), item.clone());
                             let cond = self.call_builtin(&cond_fn, std::slice::from_ref(item))?;
                             if cond.as_bool() {
                                 results.push(item.clone());
                             }
-                            self.env.remove("__item");
+                            self.env.remove(&Cow::Borrowed("__item"));
                         }
                     }
                 }
@@ -704,27 +704,27 @@ impl Evaluator {
                 };
                 let sep = args.get(1).map(|v| v.to_string()).unwrap_or_default();
                 let result: Vec<String> = items.iter().map(|v| v.to_string()).collect();
-                Ok(Value::Str(result.join(&sep)))
+                Ok(Value::Str(result.join(&sep).into()))
             }
             _ => Err(format!("Unknown list function: {name}")),
         }
     }
 
-    fn call_date(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call_date(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
         match name {
             "now" => {
                 let fmt = args
                     .first()
                     .map(|v| v.to_string())
                     .unwrap_or_else(|| "%Y-%m-%d %H:%M:%S".to_string());
-                Ok(Value::Str(chrono::Local::now().format(&fmt).to_string()))
+                Ok(Value::Str(chrono::Local::now().format(&fmt).to_string().into()))
             }
             "today" => {
                 let fmt = args
                     .first()
                     .map(|v| v.to_string())
                     .unwrap_or_else(|| "%Y-%m-%d".to_string());
-                Ok(Value::Str(chrono::Local::now().format(&fmt).to_string()))
+                Ok(Value::Str(chrono::Local::now().format(&fmt).to_string().into()))
             }
             "date_add" => {
                 let s = args
@@ -739,12 +739,12 @@ impl Evaluator {
                     Ok(dt) => Ok(Value::Str(
                         (dt + chrono::Duration::days(days))
                             .format("%Y-%m-%d")
-                            .to_string(),
+                            .to_string().into(),
                     )),
                     Err(_) => {
                         let dt = chrono::Local::now().date_naive();
                         Ok(Value::Str(
-                            (dt + chrono::Duration::days(days)).format(&s).to_string(),
+                            (dt + chrono::Duration::days(days)).format(&s).to_string().into(),
                         ))
                     }
                 }
@@ -759,7 +759,7 @@ impl Evaluator {
                     .ok_or("date_format requires a format string")?
                     .to_string();
                 match chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d") {
-                    Ok(dt) => Ok(Value::Str(dt.format(&fmt).to_string())),
+                    Ok(dt) => Ok(Value::Str(dt.format(&fmt).to_string().into())),
                     Err(_) => Err(format!("Cannot parse date: {s}")),
                 }
             }
@@ -767,7 +767,7 @@ impl Evaluator {
         }
     }
 
-    fn call_logic(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call_logic(&mut self, name: &str, args: &[Value<'v>]) -> Result<Value<'v>, String> {
         match name {
             "if_then_else" => {
                 let cond = args.first().ok_or("if_then_else requires 3 arguments")?;
@@ -785,7 +785,7 @@ impl Evaluator {
         }
     }
 
-    fn values_equal(&self, a: &Value, b: &Value) -> bool {
+    fn values_equal(&self, a: &Value<'v>, b: &Value) -> bool {
         match (a, b) {
             (Value::Num(x), Value::Num(y)) => (x - y).abs() < f64::EPSILON,
             (Value::Str(x), Value::Str(y)) => x == y,
