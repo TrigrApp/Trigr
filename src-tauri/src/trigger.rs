@@ -378,29 +378,26 @@ fn evaluate_script_with_args(
     }
 }
 
+const DATE_REPLACEMENTS: [(&'static str, &'static str); 11] = [
+    ("{{date}}", "%Y-%m-%d"),
+    ("{{time}}", "%H:%M:%S"),
+    ("{{datetime}}", "%Y-%m-%d %H:%M:%S"),
+    ("{{year}}", "%Y"),
+    ("{{month}}", "%m"),
+    ("{{day}}", "%d"),
+    ("{{hour}}", "%H"),
+    ("{{minute}}", "%M"),
+    ("{{second}}", "%S"),
+    ("{{weekday}}", "%A"),
+    ("{{shortdate}}", "%m/%d/%Y")
+];
+
 fn resolve_builtin_vars(text: &str) -> String {
     let now = chrono::Local::now();
     let mut result = text.to_string();
 
-    let date_replacements: Vec<(String, _)> = vec![
-        ("{{date}}".into(), now.format("%Y-%m-%d").to_string()),
-        ("{{time}}".into(), now.format("%H:%M:%S").to_string()),
-        (
-            "{{datetime}}".into(),
-            now.format("%Y-%m-%d %H:%M:%S").to_string(),
-        ),
-        ("{{year}}".into(), now.format("%Y").to_string()),
-        ("{{month}}".into(), now.format("%m").to_string()),
-        ("{{day}}".into(), now.format("%d").to_string()),
-        ("{{hour}}".into(), now.format("%H").to_string()),
-        ("{{minute}}".into(), now.format("%M").to_string()),
-        ("{{second}}".into(), now.format("%S").to_string()),
-        ("{{weekday}}".into(), now.format("%A").to_string()),
-        ("{{shortdate}}".into(), now.format("%m/%d/%Y").to_string()),
-    ];
-
-    for (placeholder, value) in &date_replacements {
-        result = result.replace(placeholder, value);
+    for (placeholder, value) in &DATE_REPLACEMENTS {
+        result = result.replace(placeholder, &now.format(value).to_string());
     }
 
     result
