@@ -9,7 +9,7 @@ use evaluator::Evaluator;
 use ast::Value;
 use std::{borrow::Cow, collections::HashMap, fmt::Write};
 
-pub fn parse(source: &str) -> Result<ast::Expr, Cow<'static, str>> {
+pub fn parse(source: &str) -> Result<ast::Expr<'_>, Cow<'static, str>> {
     let mut lexer = Lexer::new(source);
     let tokens = lexer.tokenize()?;
     let mut parser = Parser::new(tokens);
@@ -96,8 +96,7 @@ pub fn resolve_template(template: &str, context: &HashMap<String, String>) -> Re
         }
 
         if in_var {
-            new_result.push_str("{{");
-            new_result.push_str(&var_content);
+            write!(&mut new_result, "{{{{{var_content}").unwrap();
         }
 
         result = new_result;

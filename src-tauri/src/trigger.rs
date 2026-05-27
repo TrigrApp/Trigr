@@ -325,8 +325,7 @@ fn resolve_trill_expressions(
                     result.push_str(&val);
                 }
             } else {
-                result.push_str("{{");
-                result.push_str(&expr);
+                write!(&mut result, "{{{{{expr}").unwrap();
             }
         } else {
             outside.push(ch);
