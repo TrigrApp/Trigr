@@ -48,16 +48,16 @@ pub enum TokenKind {
 }
 
 #[derive(Debug, Clone)]
-pub struct Token<'l> {
+pub struct Token {
     pub kind: TokenKind,
-    pub lexeme: Cow<'l, str>,
+    pub lexeme: Cow<'static, str>,
     pub line: usize,
 }
 
-impl<'l> Token<'l> {
+impl Token {
     pub fn new<L>(kind: TokenKind, lexeme: L, line: usize) -> Self
     where
-        L: Into<Cow<'l, str>>,
+        L: Into<Cow<'static, str>>,
     {
         Self { kind, lexeme: lexeme.into(), line }
     }
@@ -78,7 +78,7 @@ impl Lexer {
         }
     }
 
-    pub fn tokenize<'t>(&mut self) -> Result<Vec<Token<'t>>, Cow<'static, str>> {
+    pub fn tokenize(&mut self) -> Result<Vec<Token>, Cow<'static, str>> {
         let mut tokens = vec![];
         while !self.is_at_end() {
             let token = self.scan_token()?;
@@ -90,7 +90,7 @@ impl Lexer {
         Ok(tokens)
     }
 
-    fn scan_token<'t>(&mut self) -> Result<Option<Token<'t>>, Cow<'static, str>> {
+    fn scan_token(&mut self) -> Result<Option<Token>, Cow<'static, str>> {
         self.skip_whitespace();
         if self.is_at_end() {
             return Ok(None);
@@ -283,7 +283,7 @@ impl Lexer {
         Err(format!("Unterminated block comment at line {}", self.line).into())
     }
 
-    fn read_string<'t>(&mut self) -> Result<Token<'t>, Cow<'static, str>> {
+    fn read_string(&mut self) -> Result<Token, Cow<'static, str>> {
         let mut s = String::new();
         while !self.is_at_end() && self.peek() != '"' {
             if self.peek() == '\\' {
@@ -311,7 +311,7 @@ impl Lexer {
         Ok(Token::new(TokenKind::String, s, self.line))
     }
 
-    fn read_char_literal<'t>(&mut self) -> Result<Token<'t>, Cow<'static, str>> {
+    fn read_char_literal(&mut self) -> Result<Token, Cow<'static, str>> {
         let mut s = String::new();
         if !self.is_at_end() && self.peek() != '\'' {
             if self.peek() == '\\' {
@@ -333,7 +333,7 @@ impl Lexer {
         Ok(Token::new(TokenKind::String, s, self.line))
     }
 
-    fn read_number<'t>(&mut self, start: char) -> Token<'t> {
+    fn read_number(&mut self, start: char) -> Token {
         let mut s = String::new();
         s.push(start);
         let mut has_dot = false;
@@ -351,7 +351,7 @@ impl Lexer {
         Token::new(TokenKind::Number, s, self.line)
     }
 
-    fn read_ident<'t>(&mut self, start: char) -> Token<'t> {
+    fn read_ident(&mut self, start: char) -> Token {
         let mut s = String::new();
         s.push(start);
         while !self.is_at_end() {
