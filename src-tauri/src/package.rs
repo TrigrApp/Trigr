@@ -1,6 +1,6 @@
 use super::{trigger::Trigger, util::tauri_reexport};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, path::PathBuf, sync::{Arc, RwLock}};
+use std::{borrow::Cow, collections::HashMap, fs::{self, File}, io::{BufReader, BufWriter}, path::PathBuf, sync::{Arc, RwLock}};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Package {
@@ -19,25 +19,16 @@ struct PackageMeta {
     pub version: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct PackageFile {
     pub installed: Vec<String>,
 }
 
+#[derive(Clone)]
 pub struct PackageManager {
     file_path: PathBuf,
     packages_dir: PathBuf,
     state: Arc<RwLock<PackageFile>>,
-}
-
-impl Clone for PackageManager {
-    fn clone(&self) -> Self {
-        Self {
-            file_path: self.file_path.clone(),
-            packages_dir: self.packages_dir.clone(),
-            state: self.state.clone(),
-        }
-    }
 }
 
 const PACKAGES_FILENAME: &str = "packages.json";
@@ -56,16 +47,13 @@ impl PackageManager {
     }
 
     fn load_or_create(path: &PathBuf) -> PackageFile {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|content| serde_json::from_str(&content).ok())
-            .unwrap_or_else(|| PackageFile { installed: vec![] })
+        File::open(path).map_or(None, |file| serde_json::from_reader(BufReader::new(file)).ok()).unwrap_or_default()
     }
 
-    fn save(&self) -> Result<(), String> {
+    fn save(&self) -> Result<(), Cow<'static, str>> {
         let state = self.state.read().map_err(|e| e.to_string())?;
-        let content = serde_json::to_string_pretty(&*state).map_err(|e| e.to_string())?;
-        fs::write(&self.file_path, content).map_err(|e| e.to_string())
+
+        serde_json::to_writer_pretty(BufWriter::new(File::open(&self.file_path).map_err(|e| e.to_string())?), &*state).map_err(|e| e.to_string().into())
     }
 
     fn make_trigger(category: &str, trigger_text: String, replacement: String) -> Trigger {
@@ -86,7 +74,7 @@ impl PackageManager {
 
     pub fn get_package_triggers(&self) -> Vec<Trigger> {
         let state = self.state.read().unwrap();
-        let installed_ids: Vec<String> = state.installed.clone();
+        let installed_ids = state.installed.clone();
         drop(state);
 
         let mut triggers = vec![];
