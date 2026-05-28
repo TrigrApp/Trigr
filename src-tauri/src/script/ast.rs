@@ -107,7 +107,10 @@ impl Value<'_> {
         match self {
             Self::Bool(b) => *b,
             Self::Num(n) => *n != 0.0,
-            Self::Str(s) => !s.is_empty(),
+            Self::Str(s) => match s {
+                Cow::Borrowed(s) => !s.is_empty(),
+                Cow::Owned(s) => s.len() != 0,
+            },
             Self::Nil => false,
             Self::Fn { .. } => true,
             _ => true,
