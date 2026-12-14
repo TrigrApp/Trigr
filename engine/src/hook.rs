@@ -1,13 +1,22 @@
 //! Global keyboard hook + expansion pipeline.
 //!
-//! Parity with the 0.1.x `listener.rs`, restructured:
-//! - matching uses the reverse-trie [`Matcher`] instead of scanning every
-//!   trigger on every keystroke, and no longer clones the buffer per char;
-//! - expansions run on one persistent worker thread fed over a channel
-//!   instead of spawning a thread per trigger hit;
-//! - args-mode triggers from packages now participate (0.1.x silently
-//!   ignored package args-mode triggers);
-//! - the ender char is settable at runtime without restarting the hook.
+//! v0.2 NATIVE HOOK: rdev is gone. Its per-keypress character-name lookup
+//! calls AttachThreadInput against the foreground app from inside the
+//! low-level hook proc (expensive, and a documented way for Windows to
+//! silently remove an LL hook that stalls past `LowLevelHooksTimeout`), and
+//! it cannot decode VK_PACKET — the injected events enigo's SendInput
+//! produces when typing Unicode — so expansions typed with it were invisible
+//! to the listener.
+//!
+//! This module installs its own WH_KEYBOARD_LL hook:
+//! - the hook proc is microsecond-fast: decode → mpsc send → return;
+//! - VK_PACKET chars come straight out of the scan code;
+//! - real keys are decoded with ToUnicodeEx using GetAsyncKeyState-derived
+//!   modifier state — no AttachThreadInput, ever;
+//! - matching uses the reverse-trie [`Matcher`] (O(matched suffix) per
+//!   keystroke, no clones), expansions run on one persistent worker
+//!   thread, and the `EXPANDING` gate is raised strictly BEFORE a job is
+//!   delivered so the listener can never be permanently deafened.
 
 use crate::{
     matcher::{Matcher, TriggerIdx},
@@ -15,13 +24,56 @@ use crate::{
     trigger::{Trigger, TriggerManager},
 };
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-use rdev::{listen, Event, EventType, Key as RdevKey};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Mutex, RwLock,
 };
+use windows_sys::Win32::{
+    Foundation::{LPARAM, LRESULT, WPARAM},
+    UI::{
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, GetKeyboardLayout, ToUnicodeEx, VK_BACK, VK_CAPITAL, VK_CONTROL,
+            VK_ESCAPE, VK_MENU, VK_PACKET, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
+        },
+        WindowsAndMessaging::{
+            CallNextHookEx, GetMessageA, SetWindowsHookExA, UnhookWindowsHookEx, HC_ACTION,
+            KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+        },
+    },
+};
 
 static EXPANDING: AtomicBool = AtomicBool::new(false);
+
+/// Sender of decoded raw events, used by the hook proc.
+static HOOK_TX: Mutex<Option<mpsc::Sender<RawEvent>>> = Mutex::new(None);
+
+fn debug_log(msg: &str) {
+    if std::env::var_os("TRIGR_DEBUG").is_some() {
+        eprintln!("[trigr] {msg}");
+    }
+}
+
+/// Decoded keyboard event. Modifier edges are included so the latch works.
+#[derive(Debug)]
+enum RawEvent {
+    Char(char),
+    Backspace,
+    Escape,
+    CtrlDown,
+    CtrlUp,
+    AltDown,
+    AltUp,
+    Enter,
+    Tab,
+    Space,
+    Other,
+}
+
+/// Last `n` chars of `buf` (for debug tracing the rolling buffer).
+fn buffer_tail(buf: &str, n: usize) -> &str {
+    let start = buf.char_indices().rev().nth(n - 1).map_or(0, |(i, _)| i);
+    &buf[start..]
+}
 
 /// A resolved expansion waiting to be typed.
 struct Job {
@@ -49,7 +101,7 @@ pub struct Expander {
 }
 
 impl Expander {
-    /// Start the rdev listener thread and the expansion worker thread.
+    /// Start the native hook + listener + expansion worker threads.
     /// Returns a handle; call [`Expander::refresh`] after any trigger,
     /// global-var or package mutation so the matcher picks it up.
     pub fn start(manager: TriggerManager, package_mgr: PackageManager) -> Arc<Self> {
@@ -58,8 +110,15 @@ impl Expander {
         // Worker: backspaces over the trigger and types the replacement.
         std::thread::spawn(move || {
             while let Ok(job) = rx.recv() {
+                debug_log(&format!(
+                    "worker typing job: {} backspaces, text={:?}",
+                    job.backspace_count, job.text
+                ));
                 std::thread::sleep(std::time::Duration::from_millis(30));
-                expand_text(job.backspace_count, &job.text);
+                // An enigo panic must never wedge EXPANDING=true forever.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    expand_text(job.backspace_count, &job.text);
+                }));
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 EXPANDING.store(false, Ordering::SeqCst);
             }
@@ -81,45 +140,30 @@ impl Expander {
             package_mgr,
         });
         expander.refresh();
+        debug_log(&format!(
+            "started: {} plain, {} args triggers, ender '{}'",
+            expander.state.plain.read().unwrap().len(),
+            expander.state.args.read().unwrap().len(),
+            *expander.state.ender.lock().unwrap()
+        ));
 
-        // Listener: mirrors 0.1.x keyboard semantics exactly.
-        let listen_state = state;
+        // Listener thread: consumes decoded raw events and applies the 0.1.x
+        // keyboard semantics (editing-aware buffer, separators, ender).
+        let listen_state = state.clone();
         std::thread::spawn(move || {
-            let _ = listen(move |event| {
+            let (raw_tx, raw_rx) = mpsc::channel::<RawEvent>();
+            *HOOK_TX.lock().unwrap() = Some(raw_tx);
+
+            // The hook thread must pump messages or Windows drops the hook.
+            std::thread::spawn(|| unsafe { run_hook() });
+
+            while let Ok(ev) = raw_rx.recv() {
+                debug_log(&format!("raw event: {ev:?}"));
                 if EXPANDING.load(Ordering::SeqCst) {
-                    return;
+                    continue; // ignore our own injected output
                 }
-                let EventType::KeyPress(key) = event.event_type else {
-                    return;
-                };
-                match key {
-                    RdevKey::ControlLeft | RdevKey::ControlRight => KEY_STATE.with(|s| s.ctrl.set(true)),
-                    RdevKey::Alt | RdevKey::AltGr => KEY_STATE.with(|s| s.alt.set(true)),
-                    RdevKey::Backspace => {
-                        if KEY_STATE.with(|s| s.ctrl.get()) {
-                            let mut buf = listen_state.buffer.lock().unwrap();
-                            strip_last_word(&mut buf);
-                        } else {
-                            listen_state.buffer.lock().unwrap().pop();
-                        }
-                    }
-                    RdevKey::Escape => {
-                        listen_state.buffer.lock().unwrap().clear();
-                    }
-                    RdevKey::Space | RdevKey::Return | RdevKey::Tab => {
-                        if !KEY_STATE.with(|s| s.ctrl.get()) && !KEY_STATE.with(|s| s.alt.get()) {
-                            let sep = match key {
-                                RdevKey::Space => " ",
-                                RdevKey::Return => "\n",
-                                RdevKey::Tab => "\t",
-                                _ => "",
-                            };
-                            on_separator(&listen_state, sep);
-                        }
-                    }
-                    _ => on_char(&event, &listen_state),
-                }
-            });
+                apply_event(ev, &listen_state);
+            }
         });
 
         expander
@@ -157,53 +201,81 @@ impl Expander {
     }
 }
 
-/// Ctrl/Alt latch shared by the rdev callback thread. thread_local keeps the
-/// 0.1.x semantics (modifier state tracked per callback invocation context)
-/// while avoiding Arc litter.
-struct KeyState {
+/// Ctrl/Alt latch — all raw events are processed on the single listener
+/// thread, so a thread-local Cell reproduces the 0.1.x semantics exactly.
+struct KeyLatched {
     ctrl: std::cell::Cell<bool>,
     alt: std::cell::Cell<bool>,
 }
 thread_local! {
-    static KEY_STATE: KeyState = KeyState { ctrl: const { std::cell::Cell::new(false) }, alt: const { std::cell::Cell::new(false) } };
+    static KEY_STATE: KeyLatched = KeyLatched {
+        ctrl: const { std::cell::Cell::new(false) },
+        alt: const { std::cell::Cell::new(false) },
+    };
 }
 
 fn modifier_held() -> bool {
     KEY_STATE.with(|s| s.ctrl.get() || s.alt.get())
 }
 
-fn on_char(event: &Event, state: &Arc<HookState>) {
-    if modifier_held() {
-        return;
+fn apply_event(ev: RawEvent, state: &Arc<HookState>) {
+    match ev {
+        RawEvent::CtrlDown => KEY_STATE.with(|s| s.ctrl.set(true)),
+        RawEvent::CtrlUp => KEY_STATE.with(|s| s.ctrl.set(false)),
+        RawEvent::AltDown => KEY_STATE.with(|s| s.alt.set(true)),
+        RawEvent::AltUp => KEY_STATE.with(|s| s.alt.set(false)),
+        RawEvent::Backspace => {
+            if KEY_STATE.with(|s| s.ctrl.get()) {
+                let mut buf = state.buffer.lock().unwrap();
+                strip_last_word(&mut buf);
+            } else {
+                state.buffer.lock().unwrap().pop();
+            }
+        }
+        RawEvent::Escape => {
+            state.buffer.lock().unwrap().clear();
+        }
+        RawEvent::Enter | RawEvent::Tab | RawEvent::Space => {
+            if !modifier_held() {
+                let sep = match ev {
+                    RawEvent::Space => " ",
+                    RawEvent::Enter => "\n",
+                    _ => "\t",
+                };
+                on_separator(state, sep);
+            }
+        }
+        RawEvent::Char(c) => on_char(c, state),
+        RawEvent::Other => {}
     }
-    let Some(name) = &event.name else { return };
-    let chars: Vec<char> = name.chars().collect();
-    if chars.len() != 1 {
-        return;
-    }
-    let c = chars[0];
-    if c.is_control() {
+}
+
+fn on_char(c: char, state: &Arc<HookState>) {
+    if modifier_held() || c.is_control() {
         return;
     }
 
     // Ender char finalizes an args-mode capture (never buffered).
     if c == *state.ender.lock().unwrap() {
         let buf = state.buffer.lock().unwrap().clone();
+        debug_log(&format!("ender pressed, buffer={buf:?}"));
         if try_expand_with_args(state, &buf) {
             state.buffer.lock().unwrap().clear();
         }
         return;
     }
 
-    {
-        let mut buf = state.buffer.lock().unwrap();
-        buf.push(c);
-        // Walk the trie against the live buffer — no clone unless we hit.
-        if let Some(idx) = state.matcher.read().unwrap().find_suffix(&buf) {
-            let trigger = state.plain.read().unwrap()[idx as usize].clone();
-            let backspace = trigger.trigger_text.chars().count();
-            dispatch(state, backspace, &trigger);
-        }
+    let mut buf = state.buffer.lock().unwrap();
+    buf.push(c);
+    debug_log(&format!("char {c:?} buffer_tail={:?}", buffer_tail(&buf, 20)));
+    // Walk the trie against the live buffer — no clone unless we hit.
+    if let Some(idx) = state.matcher.read().unwrap().find_suffix(&buf) {
+        let trigger = state.plain.read().unwrap()[idx as usize].clone();
+        debug_log(&format!("MATCH idx={idx} text={:?}", trigger.trigger_text));
+        let backspace = trigger.trigger_text.chars().count();
+        dispatch(state, backspace, &trigger);
+        // Clear the matched text out of the rolling buffer (legacy parity).
+        buf.clear();
     }
 }
 
@@ -220,6 +292,8 @@ fn on_separator(state: &Arc<HookState>, sep: &str) {
         // 0.1.x parity: the separator itself is also backspaced.
         let backspace = trigger.trigger_text.chars().count() + 1;
         dispatch(state, backspace, &trigger);
+        // Clear the matched text + separator out of the buffer (legacy parity).
+        state.buffer.lock().unwrap().clear();
     }
 }
 
@@ -238,9 +312,13 @@ fn try_expand_with_args(state: &Arc<HookState>, buffer: &str) -> bool {
                 .collect();
             // 0.1.x parity: + 1 for the ender char itself.
             let backspace = buffer[start..].chars().count() + 1;
-            let resolved = state.manager.clone().resolve_replacement_with_args(trigger, &args);
-            let _ = state.tx.send(Job { backspace_count: backspace, text: resolved });
+            let resolved = state
+                .manager
+                .clone()
+                .resolve_replacement_with_args(trigger, &args);
+            // Gate-before-delivery (see dispatch()).
             EXPANDING.store(true, Ordering::SeqCst);
+            let _ = state.tx.send(Job { backspace_count: backspace, text: resolved });
             return true;
         }
     }
@@ -249,11 +327,17 @@ fn try_expand_with_args(state: &Arc<HookState>, buffer: &str) -> bool {
 
 fn dispatch(state: &Arc<HookState>, backspace_count: usize, trigger: &Trigger) {
     let resolved = state.manager.clone().resolve_replacement(trigger);
+    debug_log(&format!(
+        "dispatch backspace={backspace_count} resolved={resolved:?}"
+    ));
+    // Gate MUST be up before the job is delivered, or the worker can finish
+    // an entire expansion and lower the gate before the listener raises it —
+    // leaving the flag stuck true and the listener permanently deaf.
+    EXPANDING.store(true, Ordering::SeqCst);
     let _ = state.tx.send(Job {
         backspace_count,
         text: resolved,
     });
-    EXPANDING.store(true, Ordering::SeqCst);
 }
 
 fn strip_last_word(buf: &mut String) {
@@ -267,6 +351,112 @@ fn strip_last_word(buf: &mut String) {
 
 fn is_punct(c: char) -> bool {
     c.is_ascii_punctuation()
+}
+
+/// Install the WH_KEYBOARD_LL hook and pump messages until told otherwise.
+unsafe fn run_hook() {
+    let hook = SetWindowsHookExA(WH_KEYBOARD_LL, Some(hook_proc), core::ptr::null_mut(), 0);
+    if hook.is_null() {
+        debug_log("FAILED to install keyboard hook");
+        return;
+    }
+    let mut msg: MSG = std::mem::zeroed();
+    loop {
+        // -1 on error, 0 on WM_QUIT; a posted message just keeps pumping.
+        let r = GetMessageA(&mut msg, core::ptr::null_mut(), 0, 0);
+        if r <= 0 {
+            break;
+        }
+    }
+    UnhookWindowsHookEx(hook);
+}
+
+/// The hook proc: decode and hand off via channel. Must stay FAST — one
+/// uncontended mutex, no allocations beyond the decoded event.
+unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        let kb = &*(lparam as *const KBDLLHOOKSTRUCT);
+        let is_down =
+            wparam as u32 == WM_KEYDOWN as u32 || wparam as u32 == WM_SYSKEYDOWN as u32;
+        if let Some(ev) = decode(kb.vkCode, kb.scanCode, is_down) {
+            let binding = HOOK_TX.lock().unwrap();
+            if let Some(tx) = binding.as_ref() {
+                let _ = tx.send(ev);
+            }
+        }
+    }
+    CallNextHookEx(core::ptr::null_mut(), code, wparam, lparam)
+}
+
+unsafe fn decode(vk: u32, scan: u32, is_down: bool) -> Option<RawEvent> {
+    // Modifier latches need both edges.
+    match vk as u16 {
+        VK_CONTROL => {
+            return Some(if is_down { RawEvent::CtrlDown } else { RawEvent::CtrlUp });
+        }
+        VK_MENU => {
+            return Some(if is_down { RawEvent::AltDown } else { RawEvent::AltUp });
+        }
+        _ => {}
+    }
+    if !is_down {
+        return Some(RawEvent::Other);
+    }
+    // VK_PACKET: enigo's KEYEVENTF_UNICODE events; the code unit is the
+    // scan code.
+    if vk == VK_PACKET as u32 && scan != 0 {
+        let unit = (scan & 0xFFFF) as u16 as u32;
+        return char::from_u32(unit).map(RawEvent::Char);
+    }
+    match vk as u16 {
+        VK_BACK => Some(RawEvent::Backspace),
+        VK_ESCAPE => Some(RawEvent::Escape),
+        VK_RETURN => Some(RawEvent::Enter),
+        VK_TAB => Some(RawEvent::Tab),
+        VK_SPACE => Some(RawEvent::Space),
+        _ => char_for_vk(vk, scan).map(RawEvent::Char),
+    }
+}
+
+/// Derive the typed character for a normal key using ToUnicodeEx with a
+/// locally synthesized modifier state (Shift/CapsLock via GetAsyncKeyState).
+/// No AttachThreadInput — this hook does not need the foreground app's
+/// input queue.
+unsafe fn char_for_vk(vk: u32, scan: u32) -> Option<char> {
+    let mut state = [0u8; 256];
+    if GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000 != 0 {
+        state[VK_SHIFT as usize] = 0x80;
+    }
+    if GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000 != 0 {
+        state[VK_CONTROL as usize] = 0x80;
+    }
+    if GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000 != 0 {
+        state[VK_MENU as usize] = 0x80;
+    }
+    if GetAsyncKeyState(VK_CAPITAL as i32) & 1 != 0 {
+        state[VK_CAPITAL as usize] = 0x01;
+    }
+    let layout = GetKeyboardLayout(0);
+    let mut out = [0u16; 8];
+    let len = ToUnicodeEx(
+        vk,
+        scan,
+        state.as_ptr(),
+        out.as_mut_ptr(),
+        out.len() as i32,
+        0,
+        layout,
+    );
+    if len <= 0 {
+        return None;
+    }
+    let s = String::from_utf16(&out[..len as usize]).ok()?;
+    let mut chars = s.chars();
+    let c = chars.next()?;
+    if chars.next().is_some() {
+        return None; // dead-key composition and friends — skip
+    }
+    Some(c)
 }
 
 fn expand_text(backspace_count: usize, replacement: &str) {
