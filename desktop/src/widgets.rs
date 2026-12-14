@@ -5,9 +5,9 @@
 //! `ElementInputHandler`), extended to support multi-line content.
 
 use gpui::{
-    actions, anchored, deferred, div, ease_out_quint, fill, hsla, percentage, point, prelude::*,
-    pulsating_between, px, relative, rgb, rgba, size, svg, Anchor, Animation, AnimationExt, App,
-    Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, Element, ElementId,
+    actions, anchored, canvas, deferred, div, ease_out_quint, fill, hsla, percentage, point,
+    prelude::*, pulsating_between, px, relative, rgb, rgba, svg, Anchor, Animation, AnimationExt,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, FontWeight,
     GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, SpringAnimation,
@@ -705,12 +705,21 @@ pub fn fuzzy_search_categories(
 /// open flag: the parent opens on focus/click (`on_open`) and typing (it
 /// observes the editor); rows close via `on_pick`; outside clicks close via
 /// `on_close`.
+///
+/// The editor spans the full width of its row (the legacy combobox occupies
+/// a full form column; in the gpui form the row is the whole panel). The
+/// suggestion card is anchored like the popup menus: it `attach()`es to the
+/// input element's captured window-space bounds (`anchor` tracker) — directly
+/// under the typed text, as wide as the input, flipping above when the window
+/// bottom would clip it — 4px down, the legacy .category-dropdown
+/// margin-top.
 #[allow(clippy::too_many_arguments)]
 pub fn category_combo<V: 'static>(
     id: &'static str,
     edit: Entity<LineEditor>,
     focused: bool,
     open: bool,
+    anchor: &AnchorTracker,
     current: &str,
     suggestions: Vec<CategorySuggestion>,
     empty_hint: String,
@@ -725,17 +734,23 @@ pub fn category_combo<V: 'static>(
         .flex()
         .w_full()
         .child(edit_shell(cx, edit, focused, accent, SharedString::from(format!("{id}-field"))))
+        // The input shell is the card's anchor element: record its window
+        // bounds each paint (no click/pointer data involved).
+        .child(anchor_probe(anchor))
         // Opening on click (the editor focuses on mouse-down inside); the
         // LineEditor child does not stop propagation, so the click bubbles.
         .on_click(cx.listener(move |this, _, window, cx| (on_open)(this, window, cx)));
 
+    // Card spans the input's full rendered width (legacy .category-dropdown
+    // is left:0; right:0 under the input).
+    let card_w = anchor_of(anchor).map(|b| b.size.width).unwrap_or(px(200.));
     let suggestions_is_empty = suggestions.is_empty();
     let current = current.trim().to_string();
     let card = if suggestions_is_empty {
         // Nothing matches (or no categories exist yet): show the i18n'd
         // "will be a new category" sentence instead of an empty card; the
         // typed name still saves as-is.
-        base_card(SharedString::from(format!("{id}-menu"))).child(
+        base_card(SharedString::from(format!("{id}-menu")), card_w).child(
             div()
                 .px(px(12.))
                 .py(px(8.))
@@ -744,7 +759,7 @@ pub fn category_combo<V: 'static>(
                 .child(empty_hint),
         )
     } else {
-        let mut card = base_card(SharedString::from(format!("{id}-menu")));
+        let mut card = base_card(SharedString::from(format!("{id}-menu")), card_w);
         for cat in suggestions {
             let is_current = cat.name.trim() == current;
             card = card.child(
@@ -803,14 +818,24 @@ pub fn category_combo<V: 'static>(
         .min_w_0()
         .child(input)
         .when(open, |el| {
+            // Same element-anchored placement as the popup menus: the card's
+            // top-left lands on the input element's bottom-left (window
+            // space), flipping above when the window bottom would clip it.
+            // The 4px offset is the legacy .category-dropdown margin-top; the
+            // attach flip negates it on the way up.
+            let anchored_card = match anchor_of(anchor) {
+                Some(bounds) => anchored()
+                    .anchor(Anchor::TopLeft)
+                    .attach(bounds, Anchor::BottomLeft)
+                    .offset(point(px(0.), px(4.)))
+                    .snap_to_window_with_margin(px(8.)),
+                None => anchored()
+                    .anchor(Anchor::TopLeft)
+                    .offset(point(px(0.), px(4.)))
+                    .snap_to_window_with_margin(px(8.)),
+            };
             el.child(
-                deferred(
-                    anchored()
-                        .anchor(Anchor::TopLeft)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(card),
-                )
-                .priority(1),
+                deferred(anchored_card.child(card)).priority(1),
             )
         })
 }
@@ -818,13 +843,14 @@ pub fn category_combo<V: 'static>(
 /// The dark rounded dropdown card shell shared by the combobox suggestion
 /// rows and the "new category" hint (forms.css dropdown tokens: bg #1a1a1a,
 /// border #2a2a2a, radius 10px, items padding 8px 12px, hover #252525).
-fn base_card(id: SharedString) -> gpui::Stateful<gpui::Div> {
+/// `w` spans the anchoring control's width (legacy .category-dropdown is
+/// left:0;right:0 under its input).
+fn base_card(id: SharedString, w: Pixels) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex()
         .flex_col()
-        .min_w(px(200.))
-        .max_w(px(260.))
+        .w(w)
         .py(px(4.))
         .max_h(px(220.))
         .overflow_y_scroll()
@@ -849,45 +875,61 @@ pub struct SelectOption {
     pub desc: Option<String>,
 }
 
-/// Trigger-button bounds (window coords) for attach()-anchored dropdowns.
-/// Mouse/touch clicks give the pointer inside the control, so the bottom edge
-/// is estimated as pointer_y + half the control height (line height + the
-/// popup trigger's py(7)*2 padding + borders); keyboard clicks carry the
-/// exact element bounds.
-pub fn menu_anchor_bounds(
-    click: &ClickEvent,
-    window: &Window,
-    ctl_w: Pixels,
-) -> gpui::Bounds<Pixels> {
-    let ctl_h = window.line_height() + px(16.);
-    match click {
-        ClickEvent::Mouse(m) => {
-            let p = m.up.position;
-            Bounds::new(
-                point(p.x - ctl_w / 2., p.y + ctl_h / 2.),
-                size(ctl_w, ctl_h),
-            )
-        }
-        ClickEvent::Touch(t) => {
-            let p = t.position;
-            Bounds::new(
-                point(p.x - ctl_w / 2., p.y + ctl_h / 2.),
-                size(ctl_w, ctl_h),
-            )
-        }
-        ClickEvent::Keyboard(k) => k.bounds,
-    }
+/// Window-space anchor for element-attached dropdowns: the control's real
+/// bounds, captured at paint time by an inset-zero canvas child. No click or
+/// pointer coordinates are involved (a `ClickEvent` only ever carries the
+/// pointer position, which estimates the control badly when the control is
+/// wider than a line box). `window.layout_bounds` adds the accumulated
+/// element offset, so the captured bounds are true window coordinates even
+/// inside scrolled panels.
+///
+/// Each widget call site holds its own tracker (created via
+/// [`anchor_tracker`]); the probe refreshes it on every paint.
+pub type AnchorTracker = std::sync::Arc<std::sync::Mutex<Option<Bounds<Pixels>>>>;
+
+/// Create an anchor slot. One per dropdown control.
+pub fn anchor_tracker() -> AnchorTracker {
+    std::sync::Arc::new(std::sync::Mutex::new(None))
+}
+
+/// Currently captured window-space bounds, if the control has painted at
+/// least once.
+fn anchor_of(t: &AnchorTracker) -> Option<Bounds<Pixels>> {
+    t.lock().ok().and_then(|b| *b)
+}
+
+/// Paint-time bounds recorder: an absolute, inset-zero canvas stretched over
+/// its parent control; its prepaint closure receives the element's final
+/// bounds. Must be added as the LAST child of the control being measured.
+fn anchor_probe(t: &AnchorTracker) -> gpui::Canvas<()> {
+    let t = std::sync::Arc::clone(t);
+    canvas(
+        move |bounds: Bounds<Pixels>, _window: &mut Window, _cx: &mut App| {
+            if let Ok(mut slot) = t.lock() {
+                *slot = Some(bounds);
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// A select-like control: button trigger with a ChevronDown that opens a
 /// floating dark card (deferred + anchored, so it escapes scroll clipping),
 /// hover states, per-item icons and a Check mark on the selected row.
 ///
-/// `anchor` (Some when the open click was recorded) uses `attach()` on the
-/// trigger's estimated bounds: the card opens BELOW the button and flips
-/// ABOVE it when there is not enough room near the window bottom (gpui's
-/// built-in attach flip); without it the card falls back to the flow slot
-/// with window snapping.
+/// Anchoring (popover.rs pattern): the trigger carries an inset-zero canvas
+/// probe that records the trigger ELEMENT'S window-space bounds on every
+/// paint; the card `attach()`es to those bounds — its top-left lands on the
+/// trigger's bottom-left, the card is exactly as wide as the trigger, and
+/// gpui's built-in attach flip moves it ABOVE the trigger when the window
+/// bottom would clip it (never sideways). No pointer-position bounds capture.
+///
+/// The trigger is an input-field shell (forms.css): same height, padding, bg
+/// and radius as edit_shell, 12px gray chevron inset 12px from the right
+/// edge like the legacy select caret, and the input shells' border ring
+/// (150ms accent tween driven by the open state, no hover styling).
 ///
 /// Pass `on_toggle` (open/close, usually flips a bool + notify), `on_pick`
 /// (stores the choice + closes) and `on_close` (outside-click dismissal).
@@ -900,23 +942,27 @@ pub fn popup_select<V: 'static>(
     selected_value: &str,
     open: bool,
     min_w: Pixels,
-    anchor: Option<gpui::Bounds<Pixels>>,
+    anchor: &AnchorTracker,
     accent: u32,
-    on_toggle: impl Fn(&mut V, &ClickEvent, &mut Window, &mut Context<V>) + 'static,
+    on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
     on_pick: impl Fn(&mut V, &SelectOption, &mut Window, &mut Context<V>) + Clone + 'static,
     on_close: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
     cx: &Context<V>,
 ) -> gpui::Stateful<gpui::Div> {
-    // Select trigger = an input-field shell (forms.css): same height,
-    // padding, bg, border and radius as edit_shell, gray chevron at the
-    // right end, focus/hover border accent.
     let trigger = div()
         .id(id)
         .flex()
         .flex_row()
         .items_center()
         .gap(px(8.))
-        .px(PAD_INPUT_X)
+        // Legacy select caret geometry (forms.css select.input-field): 12px
+        // caret image with its right edge 0.75rem (12px) from the box edge
+        // and text stopping 2rem (32px) in. Right padding 12 + 12px caret +
+        // 8px gap reproduce that exactly; the left keeps the input padding.
+        .pl(PAD_INPUT_X)
+        // Right side tightens to the legacy caret inset; vertical padding
+        // stays the input token so the trigger grows with rem like inputs.
+        .pr(px(12.))
         .py(PAD_INPUT_Y)
         .min_h(EDITOR_MIN_H)
         .min_w(min_w)
@@ -924,10 +970,8 @@ pub fn popup_select<V: 'static>(
         .rounded(RADIUS_MD)
         .bg(rgb(INPUT_BG))
         .border_1()
-        .border_color(rgb(if open { accent } else { BORDER }))
         .text_color(rgb(TEXT_PRIMARY))
         .cursor_pointer()
-        .hover(|style| style.border_color(rgb(accent)))
         .when_some(trigger_icon, |el, ic| {
             el.child(icon(
                 ic,
@@ -936,18 +980,32 @@ pub fn popup_select<V: 'static>(
             ))
         })
         .child(div().flex_1().min_w_0().truncate().child(trigger_label))
-        .child(icon("ChevronDown", 14, TEXT_MUTED))
-        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-            (on_toggle)(this, ev, window, cx);
-        }));
+        .child(icon("ChevronDown", 12, TEXT_MUTED))
+        // Bounds probe must be painted inside the trigger: it measures the
+        // trigger's own box (padding box — the 1px border is the only delta).
+        .child(anchor_probe(anchor))
+        .on_click(cx.listener(move |this, _, window, cx| (on_toggle)(this, window, cx)));
+    // Border ring identical to the input shells: the 150ms accent tween driven
+    // by the open state (the trigger's focus analog), keyed so it replays on
+    // every open/close flip. forms.css defines no :hover on .input-field, so
+    // the trigger has no hover styling either.
+    let trigger = trigger.with_animation(
+        ElementId::NamedInteger(SharedString::from(format!("{id}-ring")), open as u64),
+        Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
+        move |el, delta| {
+            let t = if open { delta } else { 1.0 - delta };
+            el.border_color(rgb(mix_over(accent, t, BORDER)))
+        },
+    );
 
+    // Card width = the trigger's real rendered width, captured at paint —
+    // the menu reads as an extension of the control.
+    let card_w = anchor_of(anchor).map(|b| b.size.width).unwrap_or(min_w);
     let mut card = div()
         .id(SharedString::from(format!("{id}-menu")))
         .flex()
         .flex_col()
-        .flex_1()
-        .min_w(min_w)
-        .max_w(min_w + px(160.))
+        .w(card_w)
         .py(px(4.))
         .max_h(px(300.))
         .overflow_y_scroll()
@@ -1024,10 +1082,17 @@ pub fn popup_select<V: 'static>(
         .flex_col()
         .child(trigger)
         .when(open, |el| {
-            // Attach to the trigger's bounds: card opens below and gpui's
-            // built-in flip moves it above when there is no room below.
-            let anchored_card = match anchor {
-                Some(bounds) => anchored().attach(bounds, Anchor::BottomLeft),
+            // anchor() default is TopLeft; attach() puts that corner of the
+            // card on the trigger's bottom-left (window space). The built-in
+            // attach flip only engages when the card overflows the window —
+            // it moves the card ABOVE the trigger (its bottom-left onto the
+            // trigger's top-left), never sideways. The margin snap keeps the
+            // final box inside the window.
+            let anchored_card = match anchor_of(anchor) {
+                Some(bounds) => anchored()
+                    .anchor(Anchor::TopLeft)
+                    .attach(bounds, Anchor::BottomLeft)
+                    .snap_to_window_with_margin(px(8.)),
                 None => anchored()
                     .anchor(Anchor::TopLeft)
                     .snap_to_window_with_margin(px(8.)),

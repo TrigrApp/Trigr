@@ -15,7 +15,10 @@ mod tray_rgba;
 mod updater;
 mod widgets;
 
-use gpui::{App, AppContext as _, Bounds, KeyBinding, WindowBounds, WindowOptions, px, size};
+use gpui::{
+    App, AppContext as _, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, px,
+    size,
+};
 use gpui_platform::application;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -110,6 +113,12 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(800.0), px(500.0))),
+                    // Window/taskbar title (gpui_platform_windows passes
+                    // TitlebarOptions::title straight into CreateWindowExW).
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("Trigr".into()),
+                        ..Default::default()
+                    }),
                     ..Default::default()
                 },
                 move |window, cx| {

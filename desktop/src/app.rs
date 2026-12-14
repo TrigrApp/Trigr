@@ -8,11 +8,11 @@ use crate::i18n::t;
 use crate::settings::AppSettings;
 use crate::updater::{self, UPDATER_ENDPOINT};
 use crate::widgets::{
-    btn_ghost, btn_ghost_ic, btn_pill_ic, btn_primary_ic, btn_secondary, btn_secondary_ic,
-    category_combo, code_badge, content_scroll, edit_shell, enter_row, fade_in, field_help,
-    field_label, fuzzy_search_categories, icon, icon_btn_svg, menu_anchor_bounds, mix_over,
-    on_accent, page_root, parse_hex_color, popup_select, pulse, rotating_icon, search_shell,
-    spinner, toggle, CategorySuggestion, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY,
+    anchor_tracker, btn_ghost, btn_ghost_ic, btn_pill_ic, btn_primary_ic, btn_secondary,
+    btn_secondary_ic, category_combo, code_badge, content_scroll, edit_shell, enter_row, fade_in,
+    field_help, field_label, fuzzy_search_categories, icon, icon_btn_svg, mix_over, on_accent,
+    page_root, parse_hex_color, popup_select, pulse, rotating_icon, search_shell, spinner, toggle,
+    AnchorTracker, CategorySuggestion, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY,
     BG_SIDEBAR, BG_TERTIARY, BORDER, CODE_BG, CODE_FONT, DANGER, DANGER_MUTED, GAP_BLOCK,
     GAP_CONTROL, GAP_FIELD, GAP_HEADER, GAP_LIST, GAP_SECTION, LineEditor, PAD_CARD_X,
     PAD_CARD_Y, PAD_FORM, PAD_PANEL_X, PAD_PANEL_Y, RADIUS_LG, RADIUS_MD, RADIUS_PILL,
@@ -20,7 +20,7 @@ use crate::widgets::{
 };
 use gpui::{
     actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, Animation, AnimationExt,
-    ClickEvent, Context, ElementId, Entity, SharedString, SpringAnimation, Window,
+    Context, ElementId, Entity, SharedString, SpringAnimation, Window,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -134,9 +134,14 @@ pub struct TrigrApp {
     cat_pick_open: bool,
     lang_pick_open: bool,
     font_pick_open: bool,
-    /// Trigger-button bounds captured at the open click, so select menus
-    /// attach BELOW the trigger and flip above near the window bottom.
-    sel_anchor: Option<gpui::Bounds<gpui::Pixels>>,
+    /// Per-dropdown window-space anchors (widgets::AnchorTracker): inset-zero
+    /// canvas probes inside each control record the element's real bounds on
+    /// every paint, so select menus attach to the trigger element and flip
+    /// above near the window bottom. One per dropdown; bounds go stale only
+    /// between paints, which are always followed by a fresh capture.
+    font_pick_anchor: AnchorTracker,
+    lang_pick_anchor: AnchorTracker,
+    cat_combo_anchor: AnchorTracker,
 }
 
 impl TrigrApp {
@@ -192,7 +197,9 @@ impl TrigrApp {
             cat_pick_open: false,
             lang_pick_open: false,
             font_pick_open: false,
-            sel_anchor: None,
+            font_pick_anchor: anchor_tracker(),
+            lang_pick_anchor: anchor_tracker(),
+            cat_combo_anchor: anchor_tracker(),
         };
         app.reload_data();
 
@@ -230,7 +237,6 @@ impl TrigrApp {
         self.cat_pick_open = false;
         self.lang_pick_open = false;
         self.font_pick_open = false;
-        self.sel_anchor = None;
         if view != View::PackageDetail {
             self.detail = None;
         }
@@ -1177,70 +1183,66 @@ impl TrigrApp {
                         )),
                     ),
             )
-            // fields row: trigger text + category (fuzzy picks) — the two
-            // columns mirror the legacy form-grid
+            // trigger text — full width, like the replacement block. (The
+            // legacy form-grid paired text + category two-across; the
+            // combobox now gets a full-width row of its own so the editor and
+            // its suggestion dropdown span the panel. Both fields kept.)
             .child(
                 div()
                     .flex()
-                    .flex_row()
-                    .gap(px(12.))
-                    .items_start()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(GAP_FIELD)
-                            .child(field_label(&lang, "trigger.text", "Zap"))
-                            .child(edit_shell(cx, form.text.clone(), text_focused, accent, "tform-text"))
-                            .children(field_help(&lang, "trigger.help.text")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(GAP_FIELD)
-                            .items_start()
-                            .child(field_label(&lang, "trigger.category", "Hash"))
-                            // Editable combobox (original app): type a category,
-                            // fuzzy suggestions with counts under the input,
-                            // Check on the current value, new names on save.
-                            .child(category_combo(
-                                "cat-pick",
-                                form.category.clone(),
-                                cat_focused,
-                                this_cat_open,
-                                &cat_selected,
-                                cat_suggestions,
-                                t(&lang, "trigger.category_none").to_string(),
-                                accent,
-                                |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
-                                    if this.trigger_form.is_some() && !this.cat_pick_open {
-                                        this.cat_pick_open = true;
-                                        cx.notify();
-                                    }
-                                },
-                                |this: &mut Self, cat: &CategorySuggestion, _w: &mut Window, cx: &mut Context<Self>| {
-                                    if let Some(f) = this.trigger_form.as_ref() {
-                                        let name = cat.name.clone();
-                                        f.category.update(cx, |e, cx| {
-                                            e.set_text(&name);
-                                            cx.notify();
-                                        });
-                                    }
-                                    this.cat_pick_open = false;
+                    .flex_col()
+                    .gap(GAP_FIELD)
+                    .child(field_label(&lang, "trigger.text", "Zap"))
+                    .child(edit_shell(cx, form.text.clone(), text_focused, accent, "tform-text"))
+                    .children(field_help(&lang, "trigger.help.text")),
+            )
+            // category combobox — full width row: the editor spans the panel
+            // and the fuzzy suggestion dropdown opens directly under the
+            // typed text, as wide as the editor (EditTriggerForm legacy put
+            // this in a half column; full width matches the textarea row).
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(GAP_FIELD)
+                    .mt(GAP_BLOCK)
+                    .child(field_label(&lang, "trigger.category", "Hash"))
+                    // Editable combobox (original app): type a category,
+                    // fuzzy suggestions with counts under the input,
+                    // Check on the current value, new names on save.
+                    .child(category_combo(
+                        "cat-pick",
+                        form.category.clone(),
+                        cat_focused,
+                        this_cat_open,
+                        &self.cat_combo_anchor,
+                        &cat_selected,
+                        cat_suggestions,
+                        t(&lang, "trigger.category_none").to_string(),
+                        accent,
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            if this.trigger_form.is_some() && !this.cat_pick_open {
+                                this.cat_pick_open = true;
+                                cx.notify();
+                            }
+                        },
+                        |this: &mut Self, cat: &CategorySuggestion, _w: &mut Window, cx: &mut Context<Self>| {
+                            if let Some(f) = this.trigger_form.as_ref() {
+                                let name = cat.name.clone();
+                                f.category.update(cx, |e, cx| {
+                                    e.set_text(&name);
                                     cx.notify();
-                                },
-                                |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
-                                    this.cat_pick_open = false;
-                                    cx.notify();
-                                },
-                                cx,
-                            )),
-                    ),
+                                });
+                            }
+                            this.cat_pick_open = false;
+                            cx.notify();
+                        },
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.cat_pick_open = false;
+                            cx.notify();
+                        },
+                        cx,
+                    )),
             )
             // replacement
             .child(
@@ -2618,16 +2620,10 @@ impl TrigrApp {
                         &format!("{font_size}"),
                         self.font_pick_open,
                         px(110.),
-                        self.sel_anchor,
+                        &self.font_pick_anchor,
                         accent,
-                        |this: &mut Self, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| {
-                            if this.font_pick_open {
-                                this.font_pick_open = false;
-                                this.sel_anchor = None;
-                            } else {
-                                this.sel_anchor = Some(menu_anchor_bounds(ev, window, px(110.)));
-                                this.font_pick_open = true;
-                            }
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.font_pick_open = !this.font_pick_open;
                             cx.notify();
                         },
                         |this: &mut Self, opt: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
@@ -2635,12 +2631,10 @@ impl TrigrApp {
                                 this.set_font_size(v, cx);
                             }
                             this.font_pick_open = false;
-                            this.sel_anchor = None;
                             cx.notify();
                         },
                         |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
                             this.font_pick_open = false;
-                            this.sel_anchor = None;
                             cx.notify();
                         },
                         cx,
@@ -2691,27 +2685,19 @@ impl TrigrApp {
                         &lang_code,
                         self.lang_pick_open,
                         px(150.),
-                        self.sel_anchor,
+                        &self.lang_pick_anchor,
                         accent,
-                        |this: &mut Self, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| {
-                            if this.lang_pick_open {
-                                this.lang_pick_open = false;
-                                this.sel_anchor = None;
-                            } else {
-                                this.sel_anchor = Some(menu_anchor_bounds(ev, window, px(150.)));
-                                this.lang_pick_open = true;
-                            }
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.lang_pick_open = !this.lang_pick_open;
                             cx.notify();
                         },
                         |this: &mut Self, opt: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
                             this.set_language(opt.value.as_ref(), cx);
                             this.lang_pick_open = false;
-                            this.sel_anchor = None;
                             cx.notify();
                         },
                         |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
                             this.lang_pick_open = false;
-                            this.sel_anchor = None;
                             cx.notify();
                         },
                         cx,
