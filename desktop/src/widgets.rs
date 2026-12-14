@@ -5,13 +5,13 @@
 //! `ElementInputHandler`), extended to support multi-line content.
 
 use gpui::{
-    actions, anchored, deferred, div, ease_out_quint, fill, hsla, percentage, prelude::*, px,
-    pulsating_between, relative, rgb, rgba, svg, Anchor, Animation, AnimationExt, App, Bounds,
-    ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, InspectorElementId, LayoutId,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    ShapedLine, SharedString, SpringAnimation, SpringConfig, Style, TextRun, Transformation,
-    UTF16Selection, Window,
+    actions, anchored, deferred, div, ease_out_quint, fill, hsla, percentage, point, prelude::*,
+    pulsating_between, px, relative, rgb, rgba, size, svg, Anchor, Animation, AnimationExt, App,
+    Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, Element, ElementId,
+    ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
+    InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PaintQuad, Pixels, Point, ShapedLine, SharedString, SpringAnimation, SpringConfig, Style,
+    TextRun, Transformation, UTF16Selection, Window,
 };
 use std::ops::Range;
 use std::time::Duration;
@@ -326,6 +326,7 @@ pub fn code_badge(text: impl Into<SharedString>, accent: u32) -> gpui::Div {
         .text_sm()
         .bg(rgb(mix_over(accent, 0.15, BG_CARD)))
         .text_color(rgb(accent))
+        .truncate()
         .child(text.into())
 }
 
@@ -692,6 +693,7 @@ pub fn category_combo<V: 'static>(
     open: bool,
     current: &str,
     suggestions: Vec<CategorySuggestion>,
+    empty_hint: String,
     accent: u32,
     on_open: impl Fn(&mut V, &mut Window, &mut Context<V>) + Clone + 'static,
     on_pick: impl Fn(&mut V, &CategorySuggestion, &mut Window, &mut Context<V>) + Clone + 'static,
@@ -707,63 +709,64 @@ pub fn category_combo<V: 'static>(
         // LineEditor child does not stop propagation, so the click bubbles.
         .on_click(cx.listener(move |this, _, window, cx| (on_open)(this, window, cx)));
 
-    let mut card = div()
-        .id(SharedString::from(format!("{id}-menu")))
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w(px(200.))
-        .max_w(px(260.))
-        .py(px(4.))
-        .max_h(px(220.))
-        .overflow_y_scroll()
-        .rounded(RADIUS_MD)
-        .bg(rgb(0x202027))
-        .border_1()
-        .border_color(rgb(BORDER))
-        .shadow_lg()
-        .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
-            (on_close)(this, window, cx);
-        }));
-    let current = current.trim().to_string();
     let suggestions_is_empty = suggestions.is_empty();
-    for cat in suggestions {
-        let is_current = cat.name.trim() == current;
-        card = card.child(
+    let current = current.trim().to_string();
+    let card = if suggestions_is_empty {
+        // Nothing matches (or no categories exist yet): show the i18n'd
+        // "will be a new category" sentence instead of an empty card; the
+        // typed name still saves as-is.
+        base_card(SharedString::from(format!("{id}-menu"))).child(
             div()
-                .id(SharedString::from(format!("{id}-cat-{}", cat.name)))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.))
                 .px(px(10.))
                 .py(px(6.))
-                .rounded(RADIUS_SM)
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(BG_HOVER)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child(cat.name.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(TEXT_MUTED))
-                        .child(cat.count.to_string()),
-                )
-                .when(is_current, |el| el.child(icon("Check", 12, accent)))
-                .on_click(cx.listener({
-                    let cat = cat.clone();
-                    let on_pick = on_pick.clone();
-                    move |this, _, window, cx| (on_pick)(this, &cat, window, cx)
-                })),
-        );
-    }
+                .text_xs()
+                .text_color(rgb(TEXT_MUTED))
+                .child(empty_hint),
+        )
+    } else {
+        let mut card = base_card(SharedString::from(format!("{id}-menu")));
+        for cat in suggestions {
+            let is_current = cat.name.trim() == current;
+            card = card.child(
+                div()
+                    .id(SharedString::from(format!("{id}-cat-{}", cat.name)))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(RADIUS_SM)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(BG_HOVER)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(rgb(TEXT_PRIMARY))
+                            .child(cat.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_MUTED))
+                            .child(cat.count.to_string()),
+                    )
+                    .when(is_current, |el| el.child(icon("Check", 12, accent)))
+                    .on_click(cx.listener({
+                        let cat = cat.clone();
+                        let on_pick = on_pick.clone();
+                        move |this, _, window, cx| (on_pick)(this, &cat, window, cx)
+                    })),
+            );
+        }
+        card
+    };
+    let card = card.on_mouse_down_out(cx.listener(move |this, _, window, cx| {
+        (on_close)(this, window, cx);
+    }));
     // Open fade: the card mounts fresh whenever the combobox opens; wrap
     // LAST so on_mouse_down_out stays registered.
     let card = card.with_animation(
@@ -779,8 +782,7 @@ pub fn category_combo<V: 'static>(
         .flex_1()
         .min_w_0()
         .child(input)
-        // Legacy hides the dropdown entirely when nothing matches.
-        .when(open && !suggestions_is_empty, |el| {
+        .when(open, |el| {
             el.child(
                 deferred(
                     anchored()
@@ -791,6 +793,25 @@ pub fn category_combo<V: 'static>(
                 .priority(1),
             )
         })
+}
+
+/// The dark rounded dropdown card shell shared by the combobox suggestion
+/// rows and the "new category" hint.
+fn base_card(id: SharedString) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .min_w(px(200.))
+        .max_w(px(260.))
+        .py(px(4.))
+        .max_h(px(220.))
+        .overflow_y_scroll()
+        .rounded(RADIUS_MD)
+        .bg(rgb(0x202027))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .shadow_lg()
 }
 
 // ---------------------------------------------------------------------------
@@ -807,12 +828,49 @@ pub struct SelectOption {
     pub desc: Option<String>,
 }
 
+/// Trigger-button bounds (window coords) for attach()-anchored dropdowns.
+/// Mouse/touch clicks give the pointer inside the control, so the bottom edge
+/// is estimated as pointer_y + half the control height (line height + the
+/// popup trigger's py(7)*2 padding + borders); keyboard clicks carry the
+/// exact element bounds.
+pub fn menu_anchor_bounds(
+    click: &ClickEvent,
+    window: &Window,
+    ctl_w: Pixels,
+) -> gpui::Bounds<Pixels> {
+    let ctl_h = window.line_height() + px(16.);
+    match click {
+        ClickEvent::Mouse(m) => {
+            let p = m.up.position;
+            Bounds::new(
+                point(p.x - ctl_w / 2., p.y + ctl_h / 2.),
+                size(ctl_w, ctl_h),
+            )
+        }
+        ClickEvent::Touch(t) => {
+            let p = t.position;
+            Bounds::new(
+                point(p.x - ctl_w / 2., p.y + ctl_h / 2.),
+                size(ctl_w, ctl_h),
+            )
+        }
+        ClickEvent::Keyboard(k) => k.bounds,
+    }
+}
+
 /// A select-like control: button trigger with a ChevronDown that opens a
 /// floating dark card (deferred + anchored, so it escapes scroll clipping),
 /// hover states, per-item icons and a Check mark on the selected row.
 ///
+/// `anchor` (Some when the open click was recorded) uses `attach()` on the
+/// trigger's estimated bounds: the card opens BELOW the button and flips
+/// ABOVE it when there is not enough room near the window bottom (gpui's
+/// built-in attach flip); without it the card falls back to the flow slot
+/// with window snapping.
+///
 /// Pass `on_toggle` (open/close, usually flips a bool + notify), `on_pick`
 /// (stores the choice + closes) and `on_close` (outside-click dismissal).
+#[allow(clippy::too_many_arguments)]
 pub fn popup_select<V: 'static>(
     id: &'static str,
     trigger_label: String,
@@ -821,8 +879,9 @@ pub fn popup_select<V: 'static>(
     selected_value: &str,
     open: bool,
     min_w: Pixels,
+    anchor: Option<gpui::Bounds<Pixels>>,
     accent: u32,
-    on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    on_toggle: impl Fn(&mut V, &ClickEvent, &mut Window, &mut Context<V>) + 'static,
     on_pick: impl Fn(&mut V, &SelectOption, &mut Window, &mut Context<V>) + Clone + 'static,
     on_close: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
     cx: &Context<V>,
@@ -858,8 +917,8 @@ pub fn popup_select<V: 'static>(
             14,
             if open { accent } else { TEXT_MUTED },
         ))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            (on_toggle)(this, window, cx);
+        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+            (on_toggle)(this, ev, window, cx);
         }));
 
     let mut card = div()
@@ -945,14 +1004,16 @@ pub fn popup_select<V: 'static>(
         .flex_col()
         .child(trigger)
         .when(open, |el| {
+            // Attach to the trigger's bounds: card opens below and gpui's
+            // built-in flip moves it above when there is no room below.
+            let anchored_card = match anchor {
+                Some(bounds) => anchored().attach(bounds, Anchor::BottomLeft),
+                None => anchored()
+                    .anchor(Anchor::TopLeft)
+                    .snap_to_window_with_margin(px(8.)),
+            };
             el.child(
-                deferred(
-                    anchored()
-                        .anchor(Anchor::TopLeft)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(card),
-                )
-                .priority(1),
+                deferred(anchored_card.child(card)).priority(1),
             )
         })
 }

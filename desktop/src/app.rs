@@ -10,17 +10,17 @@ use crate::updater::{self, UPDATER_ENDPOINT};
 use crate::widgets::{
     btn_ghost, btn_ghost_ic, btn_pill_ic, btn_primary_ic, btn_secondary, btn_secondary_ic,
     category_combo, code_badge, content_scroll, edit_shell, enter_row, fade_in, field_help,
-    field_label, fuzzy_search_categories, icon, icon_btn_svg, mix_over, on_accent, page_root,
-    parse_hex_color, popup_select, pulse, rotating_icon, search_shell, spinner, toggle,
-    CategorySuggestion, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY, BG_SIDEBAR,
-    BG_TERTIARY, BORDER, CODE_BG, CODE_FONT, DANGER, DANGER_MUTED, GAP_BLOCK, GAP_CONTROL,
-    GAP_FIELD, GAP_HEADER, GAP_LIST, GAP_SECTION, LineEditor, PAD_CARD_X, PAD_CARD_Y,
-    PAD_PANEL_X, PAD_PANEL_Y, RADIUS_LG, RADIUS_MD, RADIUS_PILL, RADIUS_SM, SPRING_MOVE, SUCCESS,
-    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    field_label, fuzzy_search_categories, icon, icon_btn_svg, menu_anchor_bounds, mix_over,
+    on_accent, page_root, parse_hex_color, popup_select, pulse, rotating_icon, search_shell,
+    spinner, toggle, CategorySuggestion, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY,
+    BG_SIDEBAR, BG_TERTIARY, BORDER, CODE_BG, CODE_FONT, DANGER, DANGER_MUTED, GAP_BLOCK,
+    GAP_CONTROL, GAP_FIELD, GAP_HEADER, GAP_LIST, GAP_SECTION, LineEditor, PAD_CARD_X,
+    PAD_CARD_Y, PAD_PANEL_X, PAD_PANEL_Y, RADIUS_LG, RADIUS_MD, RADIUS_PILL, RADIUS_SM,
+    SPRING_MOVE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use gpui::{
     actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, Animation, AnimationExt,
-    Context, ElementId, Entity, SharedString, SpringAnimation, Window,
+    ClickEvent, Context, ElementId, Entity, SharedString, SpringAnimation, Window,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -34,6 +34,9 @@ actions!(runner, [RunScript]);
 
 const SIDEBAR_W: f32 = 220.0;
 const SIDEBAR_W_COLLAPSED: f32 = 64.0;
+/// Factory-default ender character (AppSettings::default) — restoring it is
+/// what clearing the ender field does.
+const DEFAULT_ENDER: &str = "!";
 /// Collapsed-rail geometry shared by the header logo and the icon-only nav
 /// items so their horizontal centers match by construction: both live in the
 /// same [RAIL_MX margin + RAIL_ITEM_W box] and center their content, so the
@@ -131,6 +134,9 @@ pub struct TrigrApp {
     cat_pick_open: bool,
     lang_pick_open: bool,
     font_pick_open: bool,
+    /// Trigger-button bounds captured at the open click, so select menus
+    /// attach BELOW the trigger and flip above near the window bottom.
+    sel_anchor: Option<gpui::Bounds<gpui::Pixels>>,
 }
 
 impl TrigrApp {
@@ -186,6 +192,7 @@ impl TrigrApp {
             cat_pick_open: false,
             lang_pick_open: false,
             font_pick_open: false,
+            sel_anchor: None,
         };
         app.reload_data();
 
@@ -223,6 +230,7 @@ impl TrigrApp {
         self.cat_pick_open = false;
         self.lang_pick_open = false;
         self.font_pick_open = false;
+        self.sel_anchor = None;
         if view != View::PackageDetail {
             self.detail = None;
         }
@@ -679,17 +687,25 @@ impl TrigrApp {
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_w_0()
                     .gap(px(2.))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
+                            .min_w_0()
                             .gap(px(10.))
                             .children(ic.map(|ic| icon(ic, 18, self.accent)))
-                            .child(div().text_xl().child(title)),
+                            .child(div().text_xl().min_w_0().truncate().child(title)),
                     )
-                    .child(div().text_sm().text_color(rgb(TEXT_SECONDARY)).child(subtitle)),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .child(subtitle),
+                    ),
             )
             .when_some(actions, |hdr, a| {
                 hdr.child(
@@ -1199,6 +1215,7 @@ impl TrigrApp {
                                 this_cat_open,
                                 &cat_selected,
                                 cat_suggestions,
+                                t(&lang, "trigger.category_none").to_string(),
                                 accent,
                                 |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
                                     if this.trigger_form.is_some() && !this.cat_pick_open {
@@ -1768,6 +1785,8 @@ impl TrigrApp {
                                         .child(
                                             div()
                                                 .text_sm()
+                                                .min_w_0()
+                                                .truncate()
                                                 .child(p.name.clone()),
                                         )
                                         .child(
@@ -2146,6 +2165,8 @@ impl TrigrApp {
                         .child(name.to_string())
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .text_color(rgb(TEXT_MUTED))
                                 .child(t(&_lang, &format!("runner.example.{}", name.to_lowercase()))),
                         )
@@ -2575,9 +2596,16 @@ impl TrigrApp {
                         &format!("{font_size}"),
                         self.font_pick_open,
                         px(110.),
+                        self.sel_anchor,
                         accent,
-                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
-                            this.font_pick_open = !this.font_pick_open;
+                        |this: &mut Self, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| {
+                            if this.font_pick_open {
+                                this.font_pick_open = false;
+                                this.sel_anchor = None;
+                            } else {
+                                this.sel_anchor = Some(menu_anchor_bounds(ev, window, px(110.)));
+                                this.font_pick_open = true;
+                            }
                             cx.notify();
                         },
                         |this: &mut Self, opt: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
@@ -2585,10 +2613,12 @@ impl TrigrApp {
                                 this.set_font_size(v, cx);
                             }
                             this.font_pick_open = false;
+                            this.sel_anchor = None;
                             cx.notify();
                         },
                         |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
                             this.font_pick_open = false;
+                            this.sel_anchor = None;
                             cx.notify();
                         },
                         cx,
@@ -2603,16 +2633,25 @@ impl TrigrApp {
                     t(&lang, "settings.ender_char"),
                     t(&lang, "settings.ender_char_desc"),
                     Some(t(&lang, "settings.ender_help")),
+                    // Click anywhere in the control to focus the editor: the
+                    // one-line editor band inside the 34px shell is narrow,
+                    // so focusing no longer depends on hitting the text.
                     div()
+                        .id("ender-ctl")
                         .flex()
                         .flex_row()
                         .items_center()
                         .gap(px(8.))
+                        .cursor_pointer()
                         .child(icon("Keyboard", 14, TEXT_MUTED))
                         .child(
                             edit_shell(self.ender_edit.clone(), ender_focused, accent, "ender-shell")
                                 .map_element(|el| el.max_w(px(72.))),
-                        ),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let fh = this.ender_edit.read(cx).handle();
+                            window.focus(&fh, cx);
+                        })),
                 ))
                 .child(settings_row(
                     t(&lang, "settings.language"),
@@ -2630,18 +2669,27 @@ impl TrigrApp {
                         &lang_code,
                         self.lang_pick_open,
                         px(150.),
+                        self.sel_anchor,
                         accent,
-                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
-                            this.lang_pick_open = !this.lang_pick_open;
+                        |this: &mut Self, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| {
+                            if this.lang_pick_open {
+                                this.lang_pick_open = false;
+                                this.sel_anchor = None;
+                            } else {
+                                this.sel_anchor = Some(menu_anchor_bounds(ev, window, px(150.)));
+                                this.lang_pick_open = true;
+                            }
                             cx.notify();
                         },
                         |this: &mut Self, opt: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
                             this.set_language(opt.value.as_ref(), cx);
                             this.lang_pick_open = false;
+                            this.sel_anchor = None;
                             cx.notify();
                         },
                         |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
                             this.lang_pick_open = false;
+                            this.sel_anchor = None;
                             cx.notify();
                         },
                         cx,
@@ -2777,25 +2825,34 @@ impl TrigrApp {
         }
     }
 
+    /// Ender-char commit, driven by the editor observer on EVERY change:
+    /// the last typed character wins immediately (live via
+    /// `expander.set_ender`), the field is normalized back to exactly one
+    /// character after paste/multi-char input, and clearing the field
+    /// (backspace) restores the default '!'. settings.json is rewritten on
+    /// every actual change so a restart shows the saved char.
     fn on_ender_change(
         &mut self,
         entity: &Entity<LineEditor>,
         cx: &mut Context<Self>,
     ) {
         let text = entity.read(cx).text().to_string();
-        let Some(ch) = text.chars().last() else { return };
-        if self.settings.ender_char != ch.to_string() {
-            self.settings.ender_char = ch.to_string();
+        let target = ender_target(&text, DEFAULT_ENDER);
+        if self.settings.ender_char != target {
+            self.settings.ender_char = target.clone();
             self.settings.save();
-            self.expander.set_ender(ch);
-            if text.chars().count() != 1 {
-                let s = ch.to_string();
-                entity.update(cx, |e, cx| {
-                    e.set_text(&s);
-                    cx.notify();
-                });
+            // Live: the keystroke matcher picks up the new ender at once.
+            if let Some(ch) = target.chars().next() {
+                self.expander.set_ender(ch);
             }
             self.flash("Saved".to_string(), cx);
+        }
+        if text != target {
+            // Normalize the field (multi-char paste or empty field).
+            entity.update(cx, |e, cx| {
+                e.set_text(&target);
+                cx.notify();
+            });
         }
     }
 
@@ -3162,6 +3219,37 @@ impl TrigrApp {
 // ----------------------------------------------------------------------
 // Small render helpers
 // ----------------------------------------------------------------------
+
+/// The ender value an editor state commits to: the LAST typed character, or
+/// the factory default when the field was cleared (backspace restores '!').
+fn ender_target(text: &str, default: &str) -> String {
+    text.chars()
+        .last()
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| default.to_string())
+}
+
+#[cfg(test)]
+mod ender_tests {
+    use super::ender_target;
+
+    #[test]
+    fn ender_commits_last_typed_character() {
+        assert_eq!(ender_target("!c", "!"), "c");
+        assert_eq!(ender_target("abc", "!"), "c");
+    }
+
+    #[test]
+    fn ender_backspace_to_empty_restores_default() {
+        assert_eq!(ender_target("", "!"), "!");
+    }
+
+    #[test]
+    fn ender_no_change_when_editor_matches() {
+        assert_eq!(ender_target("c", "c"), "c");
+        assert_eq!(ender_target("!", "!"), "!");
+    }
+}
 
 impl Render for TrigrApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

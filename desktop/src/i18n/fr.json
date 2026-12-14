@@ -92,6 +92,7 @@
   "trigger.args_hint": "Saisissez votre contenu après le déclencheur puis appuyez sur '{ender}' pour développer. Tout ce qui a été tapé entre les deux devient arg[0], arg[1], etc.",
   "trigger.args_help": "En mode arguments, le texte tapé après le déclencheur est collecté au lieu de se développer immédiatement. Appuyez sur le caractère de fin pour développer avec les arguments capturés.",
   "trigger.category_pick": "Choisir une catégorie...",
+  "trigger.category_none": "Aucune correspondance. L'enregistrement créera cette nouvelle catégorie.",
   "settings.ender_help": "Utilisé après les déclencheurs en mode arguments : 'note' + votre texte + le caractère de fin se développe avec ce texte en arg[0].",
   "settings.theme_help": "Couleur d'accent pour boutons, interrupteurs et surbrillances. Le texte et les icônes posés dessus basculent toujours vers un contraste lisible (WCAG).",
   "settings.font_help": "Taille du texte de l'interface en px (12 à 20).",
