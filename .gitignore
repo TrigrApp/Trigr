@@ -1,0 +1,14 @@
+# Rust
+target/
+
+# Node (website)
+node_modules/
+.next/
+
+# secrets — never commit
+*.key
+!*.key.pub
+
+# build junk
+dist/
+.DS_Store
