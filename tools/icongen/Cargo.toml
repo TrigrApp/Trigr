@@ -1,0 +1,12 @@
+[package]
+name = "icongen"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "icongen"
+path = "src/main.rs"
+
+[dependencies]
+resvg = "0.49"
