@@ -51,13 +51,15 @@ impl Matcher {
         }
         let mut cur = 0usize;
         for c in text.chars().rev() {
-            let next = *self.nodes[cur]
-                .children
-                .entry(c)
-                .or_insert_with(|| {
+            let next = match self.nodes[cur].children.get(&c) {
+                Some(&n) => n,
+                None => {
                     self.nodes.push(Node::default());
-                    self.nodes.len() - 1
-                });
+                    let fresh = self.nodes.len() - 1;
+                    self.nodes[cur].children.insert(c, fresh);
+                    fresh
+                }
+            };
             cur = next;
         }
         let node = &mut self.nodes[cur];
@@ -71,7 +73,10 @@ impl Matcher {
         let mut found = None;
         for (byte, _) in buf.char_indices().rev() {
             let c = buf[byte..].chars().next().unwrap();
-            cur = *self.nodes[cur].children.get(&c)?;
+            let Some(next) = self.nodes[cur].children.get(&c) else {
+                break; // dead end — keep whatever match we already found
+            };
+            cur = *next;
             if let Some(hit) = self.nodes[cur].hit {
                 // deeper = longer suffix; overwrite so the longest wins
                 found = Some(hit);

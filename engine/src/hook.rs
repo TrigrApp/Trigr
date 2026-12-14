@@ -38,6 +38,7 @@ struct HookState {
     matcher: RwLock<Matcher>,
     /// Args-mode enabled triggers (user + packages; see refresh()).
     args: RwLock<Vec<Trigger>>,
+    manager: TriggerManager,
     tx: mpsc::Sender<Job>,
 }
 
@@ -70,6 +71,7 @@ impl Expander {
             plain: RwLock::new(Vec::new()),
             matcher: RwLock::new(Matcher::new()),
             args: RwLock::new(Vec::new()),
+            manager: manager.clone(),
             tx,
         });
 
