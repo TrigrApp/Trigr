@@ -11,6 +11,7 @@ export interface DocSection {
 export interface DocNavItem {
   title: string;
   slug: string;
+  description: string;
 }
 
 const docsDir = join(process.cwd(), "content", "docs");
@@ -38,6 +39,7 @@ export function getAllDocs(): DocSection[] {
   const files = readdirSync(docsDir).filter((f) => f.endsWith(".md"));
   const order = [
     "getting-started",
+    "whats-new-in-0.2",
     "triggers",
     "trill-scripting",
     "trill-functions",
@@ -63,4 +65,5 @@ export const docs: DocSection[] = getAllDocs();
 export const docNav: DocNavItem[] = docs.map((d) => ({
   title: d.title,
   slug: d.slug,
+  description: d.description,
 }));

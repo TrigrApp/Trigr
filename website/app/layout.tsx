@@ -3,6 +3,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Nav } from "@/components/Nav";
+import updates from "@/public/updates.json";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,9 +16,9 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const title = "trigr — Text expansion at your fingertips";
+const title = "trigr: text expansion at your fingertips";
 const description =
-  "A desktop text expander that turns your shortcuts into text. Powered by Trill, a custom scripting language for dynamic text generation. Free and open source.";
+  "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type, with Trill scripting for dynamic content. Free and open source.";
 
 export const metadata: Metadata = {
   title,
@@ -50,7 +51,7 @@ export const metadata: Metadata = {
     "Trill",
     "trigr",
     "desktop app",
-    "tauri app",
+    "Windows",
   ],
   authors: [{ name: "Pancake" }],
   creator: "Pancake",
@@ -85,7 +86,7 @@ export default function RootLayout({
             applicationCategory: "ProductivityApplication",
             operatingSystem: "Windows 10+",
             description,
-            version: "0.1.6",
+            version: updates.version,
             author: { "@type": "Person", name: "Pancake" },
             offers: {
               "@type": "Offer",
@@ -111,16 +112,12 @@ function Footer() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-8">
           <div>
             <div className="flex items-center gap-2 mb-4">
-              <svg width="18" height="18" viewBox="0 0 512 512">
-                <rect x="48" y="48" width="416" height="416" rx="96" fill="#1a1a2e" />
-                <path d="M192,160 L152,160 L120,216 L120,296 L152,352 L192,352" stroke="#8b5cf6" strokeWidth="32" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M320,160 L360,160 L392,216 L392,296 L360,352 L320,352" stroke="#8b5cf6" strokeWidth="32" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M272,128 L208,256 L248,256 L232,384 L336,240 L276,240 Z" fill="#a78bfa" stroke="#c4b5fd" strokeWidth="8" strokeLinejoin="round" />
-              </svg>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo.svg" alt="trigr logo" width={18} height={18} className="size-[18px]" />
               <span className="text-sm font-semibold">trigr</span>
             </div>
             <p className="text-xs text-muted/60 leading-relaxed max-w-[180px]">
-              A desktop text expander that turns your shortcuts into text.
+              A desktop text expander for Windows.
             </p>
           </div>
           <div>
@@ -147,7 +144,7 @@ function Footer() {
       <div className="border-t border-border">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <p className="text-xs text-muted/60">Free and open source</p>
-          <p className="text-xs text-muted/60">v0.1.6</p>
+          <p className="text-xs text-muted/60">v{updates.version}</p>
         </div>
       </div>
     </footer>

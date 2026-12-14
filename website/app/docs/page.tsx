@@ -8,18 +8,20 @@ import {
   Package,
   Download,
   Settings,
+  Sparkles,
   Zap,
 } from "lucide-react";
 import { docNav } from "@/lib/docs";
 
 export const metadata: Metadata = {
-  title: "Documentation — trigr",
+  title: "Docs - trigr",
   description:
-    "Learn how to use trigr text expander. Guides for triggers, Trill scripting, variables, and more.",
+    "Guides for triggers, Trill scripting, global variables, packages, and the 0.2 native rewrite.",
 };
 
 const iconMap: Record<string, typeof BookOpen> = {
   "getting-started": Zap,
+  "whats-new-in-0.2": Sparkles,
   triggers: BookOpen,
   "trill-scripting": Code,
   "trill-functions": BookMarked,
@@ -40,11 +42,11 @@ export default function DocsPage() {
               Documentation
             </div>
             <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight mb-4">
-              Everything you need to know
+              Every feature, explained
             </h1>
             <p className="text-lg text-secondary max-w-lg mx-auto">
-              Learn how to use trigr from basic triggers to advanced Trill
-              scripting.
+              Short guides for your first trigger, Trill scripting, packages,
+              and the 0.2 rewrite.
             </p>
           </div>
 
@@ -62,22 +64,7 @@ export default function DocsPage() {
                   </div>
                   <h2 className="font-semibold mb-1.5">{doc.title}</h2>
                   <p className="text-sm text-secondary leading-relaxed line-clamp-2">
-                    {doc.title === "Getting Started" &&
-                      "Download, install, and set up trigr on your Windows machine."}
-                    {doc.title === "Triggers" &&
-                      "Create, manage, and organize your text expansion shortcuts."}
-                    {doc.title === "Trill Scripting" &&
-                      "A custom scripting language for dynamic text generation."}
-                    {doc.title === "Function Reference" &&
-                      "Complete reference for all built-in Trill string, number, list, date, and utility functions."}
-                    {doc.title === "Global Variables" &&
-                      "Create reusable expressions accessible from any trigger."}
-                    {doc.title === "Export & Import" &&
-                      "Backup and restore your triggers, variables, and settings."}
-                    {doc.title === "Packages" &&
-                      "Browse and install pre-built trigger packages with one click."}
-                    {doc.title === "Customization" &&
-                      "Theme colors, ender character, and other settings."}
+                    {doc.description || "Learn how to use trigr."}
                   </p>
                 </Link>
               );

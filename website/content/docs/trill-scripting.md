@@ -5,7 +5,7 @@ description: Learn the Trill scripting language syntax, data types, operators, a
 
 ## What is Trill?
 
-Trill is trigr's built-in expression-oriented scripting language. Everything in Trill is an expression — every construct produces a value. Use it inside trigger replacements with `{{expression}}` syntax.
+Trill is trigr's built-in expression-oriented scripting language. Everything in Trill is an expression, so every construct produces a value. Use it inside trigger replacements with `{{expression}}` syntax.
 
 ```text
 {{upper("hello")}}
@@ -138,11 +138,11 @@ Expressions are evaluated in a specific order. Higher-precedence operators bind 
 | 6 | `and` | left-to-right |
 | 7 | `or` | left-to-right |
 | 8 | `=` (assignment) | right-to-left |
-| 9 | `match … { … }` | — |
-| 10 | `if … then … else …` | — |
+| 9 | `match … { … }` | n/a |
+| 10 | `if … then … else …` | n/a |
 | 11 (loosest) | `\|` (pipe) | left-to-right |
 
-When in doubt, use parentheses — they override precedence:
+When in doubt, use parentheses. They override precedence:
 
 ```trill
 5 + 3 * 2       // → 11  (multiply first)
@@ -197,7 +197,7 @@ Patterns must be literals (numbers, strings, booleans, or `nil`). The `_` wildca
 [1, "hello", true]    // mixed types
 ```
 
-Access by index — negative indices wrap from the end:
+Access by index. Negative indices wrap from the end:
 
 ```trill
 let nums = [10, 20, 30]
@@ -282,9 +282,9 @@ Individual args are also available as `_arg_0`, `_arg_1`, etc., and `_args_len` 
 
 ## Limitations
 
-- **Lambdas** (`fn a, b -> expr`) — parsed but not yet callable at runtime
-- **For loops** (`for x in list body`) — parsed but not evaluated (returns `nil`)
-- **`return`** — parsed but has no effect
+- **Lambdas** (`fn a, b -> expr`): parsed but not yet callable at runtime
+- **For loops** (`for x in list body`): parsed but not evaluated (returns `nil`)
+- **`return`**: parsed but has no effect
 
 These are reserved for future versions of Trill.
 

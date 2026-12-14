@@ -266,7 +266,6 @@ export const packages: PackageItem[] = [
         replacement: "Best regards,\n[Your Name]",
         description: "Email signature",
       },
-      { abbreviation: "emdash", replacement: "— ", description: "Em dash" },
       {
         abbreviation: "sentence",
         replacement: "The quick brown fox jumps over the lazy dog.",

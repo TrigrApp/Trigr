@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pkg = packages.find((p) => p.slug === slug);
   if (!pkg) return {};
   return {
-    title: `${pkg.name} — trigr Packages`,
+    title: `${pkg.name} - trigr Packages`,
     description: pkg.description,
     openGraph: {
       title: pkg.name,

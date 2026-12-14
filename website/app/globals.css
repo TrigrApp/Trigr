@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-background: #09090b;
+  --color-background: #17171c;
   --color-foreground: #fafafa;
   --color-accent: #8b5cf6;
   --color-accent-hover: #a78bfa;
@@ -10,13 +10,13 @@
     var(--color-accent) 12%,
     transparent
   );
-  --color-secondary: #a1a1aa;
-  --color-muted: #71717a;
-  --color-border: #27272a;
-  --color-border-light: #1f1f23;
-  --color-surface: #111113;
-  --color-card: #18181b;
-  --color-elevated: #1c1c20;
+  --color-secondary: #a6a6b0;
+  --color-muted: #75757e;
+  --color-border: #2a2a33;
+  --color-border-light: #232329;
+  --color-surface: #1b1b21;
+  --color-card: #1e1e25;
+  --color-elevated: #22222a;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --animate-fade-up: fade-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -157,7 +157,7 @@ body {
 }
 
 .doc-content pre[class*="language-"] {
-  background: #0d0d0f;
+  background: #14141a;
   border: 1px solid var(--color-border);
   border-radius: 10px;
   padding: 1rem 1.25rem;

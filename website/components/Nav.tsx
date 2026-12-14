@@ -25,12 +25,8 @@ export function Nav() {
       <div className="px-6 h-14 flex items-center">
         <div className="flex items-center gap-8">
           <Link href="/" className="flex items-center gap-2.5">
-            <svg width="20" height="20" viewBox="0 0 512 512">
-              <rect x="48" y="48" width="416" height="416" rx="96" fill="#1a1a2e" />
-              <path d="M192,160 L152,160 L120,216 L120,296 L152,352 L192,352" stroke="#8b5cf6" strokeWidth="32" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M320,160 L360,160 L392,216 L392,296 L360,352 L320,352" stroke="#8b5cf6" strokeWidth="32" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M272,128 L208,256 L248,256 L232,384 L336,240 L276,240 Z" fill="#a78bfa" stroke="#c4b5fd" strokeWidth="8" strokeLinejoin="round" />
-            </svg>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.svg" alt="trigr logo" width={20} height={20} className="size-5" />
             <span className="text-sm font-semibold tracking-tight">trigr</span>
           </Link>
           <div className="hidden sm:flex items-center gap-1">

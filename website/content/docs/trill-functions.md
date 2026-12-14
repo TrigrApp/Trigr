@@ -1,6 +1,6 @@
 ---
 title: Function Reference
-description: Complete reference of all built-in Trill functions — string, number, list, date, and utility functions.
+description: Reference for all built-in Trill functions: string, number, list, date, and utility functions.
 ---
 
 ## String Functions
@@ -136,7 +136,7 @@ concat("hello", " ", "world")    // "hello world"
 ```
 
 ### `title(text)` → string
-Convert to title case — uppercase the first letter after any whitespace, `-`, or `_`.
+Convert to title case: uppercase the first letter after any whitespace, `-`, or `_`.
 
 ```trill
 title("hello world")    // "Hello World"
@@ -320,7 +320,7 @@ join(["a", "b", "c"], ", ")    // "a, b, c"
 ## Date / Time Functions
 
 ### `now(format?)` → string
-Return the current date and time. Uses strftime format — defaults to `%Y-%m-%d %H:%M:%S`.
+Return the current date and time. Uses a strftime format, defaulting to `%Y-%m-%d %H:%M:%S`.
 
 ```trill
 now()                       // "2026-05-13 14:30:00"
@@ -374,7 +374,7 @@ date_format("2026-05-13", "%A")    // "Tuesday"
 ## Utility Functions
 
 ### `if_then_else(condition, then_value, else_value)` → any
-Ternary conditional — returns `then_value` if the condition is truthy, otherwise `else_value`.
+Ternary conditional. Returns `then_value` if the condition is truthy, otherwise `else_value`.
 
 ```trill
 if_then_else(5 > 3, "yes", "no")    // "yes"

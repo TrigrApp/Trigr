@@ -9,57 +9,57 @@ const features = [
     letter: "T",
     title: "Text Triggers",
     description:
-      "Define shortcuts that auto-expand as you type. Organize into categories with search, toggle, and argument mode support.",
+      "Short trigger text that expands as you type. Group triggers into categories, toggle each one on or off, and collect arguments when a trigger needs input.",
   },
   {
     letter: "S",
     title: "Trill Scripting",
     description:
-      "Built-in scripting language for dynamic text. String manipulation, date/time formatting, conditionals, and more.",
+      "A small expression language for dynamic text: dates, conditionals, string formatting, random picks, and more.",
   },
   {
     letter: "V",
     title: "Global Variables",
     description:
-      "Create reusable Trill expressions across all triggers using {{varname}} syntax.",
+      "Define a Trill expression once and reuse it in any trigger through {{varname}} syntax.",
   },
   {
     letter: "P",
     title: "Packages",
     description:
-      "Browse and install pre-built trigger packages for common content with one click.",
+      "Install ready-made trigger collections for dates, code snippets, symbols, and everyday text with one click.",
   },
   {
     letter: "E",
     title: "Export / Import",
     description:
-      "Backup and restore all your triggers, variables, and settings to a JSON file via native file dialogs.",
+      "Back up your triggers and variables to one JSON file through the native file dialogs, and restore them later.",
   },
   {
     letter: "C",
     title: "Customizable",
     description:
-      "Theme colors, configurable ender character, and a full dark theme. Tailor trigr to your workflow.",
+      "Theme color, font size, ender character, interface language, and autostart. All in a native app that runs in the tray.",
   },
 ];
 
 export const metadata: Metadata = {
-  title: "trigr — Text expansion at your fingertips",
+  title: "trigr: text expansion at your fingertips",
   description:
-    "A desktop text expander that turns your shortcuts into text. Powered by Trill, a custom scripting language for dynamic text generation. Free and open source.",
+    "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type. Free and open source.",
   openGraph: {
-    title: "trigr — Text expansion at your fingertips",
+    title: "trigr: text expansion at your fingertips",
     description:
-      "A desktop text expander that turns your shortcuts into text. Powered by Trill, a custom scripting language for dynamic text generation.",
+      "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type.",
     url: "https://trigr.pancake.wtf",
     siteName: "trigr",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "trigr — Text expansion at your fingertips",
+    title: "trigr: text expansion at your fingertips",
     description:
-      "A desktop text expander that turns your shortcuts into text. Powered by Trill, a custom scripting language for dynamic text generation.",
+      "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type.",
   },
 };
 
@@ -81,9 +81,8 @@ export default function Home() {
 
           <ScrollReveal delay={200}>
             <p className="text-base sm:text-lg text-secondary max-w-lg mx-auto mb-10 leading-relaxed">
-              A desktop text expander that turns your shortcuts into text.
-              Define triggers, use dynamic scripting with Trill, and supercharge
-              your typing.
+              A desktop text expander for Windows. Type a short trigger and
+              trigr replaces it with full text, in any app.
             </p>
           </ScrollReveal>
 
@@ -93,7 +92,7 @@ export default function Home() {
 
           <ScrollReveal delay={400}>
             <p className="text-xs text-muted mt-4">
-              Free & open source
+              Free and open source
             </p>
           </ScrollReveal>
         </section>
@@ -110,9 +109,10 @@ export default function Home() {
                     Trigger Manager
                   </h2>
                   <p className="text-sm text-secondary leading-relaxed">
-                    Browse, search, and manage all your text expansion shortcuts
-                    from one place. Organize by categories, toggle on the fly,
-                    and see usage history.
+                    Your triggers live in one searchable list. Group them into
+                    categories, flip each one on or off, and see your recent
+                    expansions. Plain triggers expand the moment you finish
+                    typing them.
                   </p>
                 </div>
                 <div className="lg:col-span-3">
@@ -134,9 +134,9 @@ export default function Home() {
                     Package Browser
                   </h2>
                   <p className="text-sm text-secondary leading-relaxed">
-                    Discover and install pre-built trigger collections. Date
-                    formatters, code snippets, email templates: all available
-                    with one click.
+                    Discover and install ready-made trigger collections: date
+                    formatters, code snippets, symbols. One click and the
+                    triggers are in your list.
                   </p>
                 </div>
               </div>
@@ -188,8 +188,8 @@ export default function Home() {
                   Documentation
                 </h3>
                 <p className="text-xs text-secondary leading-relaxed mb-3">
-                  Learn how to use trigr, from basic triggers to advanced Trill
-                  scripting.
+                  Learn how to use trigr, from your first trigger to Trill
+                  scripting, plus what changed in 0.2.
                 </p>
                 <span className="text-xs text-accent font-medium">
                   Browse docs →
@@ -207,8 +207,8 @@ export default function Home() {
                   Packages
                 </h3>
                 <p className="text-xs text-secondary leading-relaxed mb-3">
-                  Pre-built trigger collections. Date formatters, code snippets,
-                  email templates.
+                  Ready-made trigger collections. Date formatters, code
+                  snippets, symbols, and more.
                 </p>
                 <span className="text-xs text-accent font-medium">
                   Browse packages →
@@ -220,14 +220,14 @@ export default function Home() {
                   stack
                 </span>
                 <h3 className="font-semibold text-sm mb-1.5">
-                  Built with Tauri
+                  Built with Rust
                 </h3>
                 <p className="text-xs text-secondary leading-relaxed mb-3">
-                  Lightweight native desktop app. Runs in your tray, expands
-                  text everywhere.
+                  One small native binary, no webview. It runs in your tray and
+                  expands text everywhere.
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {["Rust", "React", "Tauri v2", "SQLite"].map((tech) => (
+                  {["Rust", "GPUI", "Windows 10+"].map((tech) => (
                     <span
                       key={tech}
                       className="px-2 py-0.5 rounded-md border border-border text-[10px] text-muted bg-background/50"

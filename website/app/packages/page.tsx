@@ -4,11 +4,11 @@ import Link from "next/link";
 import { packages } from "@/lib/packages";
 
 export const metadata: Metadata = {
-  title: "Packages — trigr",
+  title: "Packages - trigr",
   description:
     "Browse and install pre-built trigger packages for trigr text expander.",
   openGraph: {
-    title: "Packages — trigr",
+    title: "Packages - trigr",
     description:
       "Browse and install pre-built trigger packages for trigr text expander.",
     url: "https://trigr.pancake.wtf/packages",
