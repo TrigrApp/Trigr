@@ -5,11 +5,11 @@
 //! `ElementInputHandler`), extended to support multi-line content.
 
 use gpui::{
-    actions, div, fill, hsla, prelude::*, px, relative, rgb, rgba, App, Bounds, ClipboardItem,
-    Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity, EntityInputHandler,
-    FocusHandle, Focusable, GlobalElementId, InspectorElementId, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine,
-    SharedString, Style, TextRun, UTF16Selection, Window,
+    actions, anchored, deferred, div, fill, hsla, prelude::*, px, relative, rgb, rgba, svg, Anchor,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
+    Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
+    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
+    ShapedLine, SharedString, Style, TextRun, UTF16Selection, Window,
 };
 use std::ops::Range;
 
@@ -51,7 +51,6 @@ pub const SUCCESS: u32 = 0x22c55e;
 pub const DANGER: u32 = 0xef4444;
 pub const DANGER_MUTED: u32 = 0x3a2020; // danger @15% over BG_CARD
 pub const DANGER_MUTED_HOVER: u32 = 0x5a2727; // danger @30% over BG_CARD
-pub const ACCENT_TEXT: u32 = 0xffffff;
 pub const DEFAULT_ACCENT: u32 = 0x8b5cf6;
 
 pub const RADIUS_SM: Pixels = px(6.);
@@ -60,12 +59,27 @@ pub const RADIUS_LG: Pixels = px(14.);
 
 /// Parse `#rrggbb` (or `rrggbb`) into an rgb value, defaulting to the violet
 /// accent on bad input (e.g. a legacy theme color we can't parse).
-pub fn hex_to_rgb(hex: &str) -> u32 {
+pub fn parse_hex_color(hex: &str) -> u32 {
     let h = hex.trim().trim_start_matches('#');
     (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()))
         .then(|| u32::from_str_radix(h, 16).ok())
         .flatten()
         .unwrap_or(DEFAULT_ACCENT)
+}
+
+/// WCAG readable foreground for TEXT/ICONS sitting on an accent-colored fill.
+///
+/// Computes the relative luminance of `accent` (linearized sRGB:
+/// L = 0.2126·R + 0.7152·G + 0.0722·B) and returns white below the ~0.4
+/// threshold, near-black (0x17171c) above — so light accents (amber, green)
+/// carry dark ink and dark ones (violet, indigo) carry white.
+pub fn on_accent(accent: u32) -> u32 {
+    let lin = | ch: u32 | {
+        let c = (ch & 0xff) as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let lum = 0.2126 * lin(accent >> 16) + 0.7152 * lin(accent >> 8) + 0.0722 * lin(accent);
+    if lum < 0.4 { 0xffffff } else { 0x17171c }
 }
 
 /// Mix a color 25% toward white (legacy `--accent-hover` behavior).
@@ -116,57 +130,25 @@ fn btn_common(
         .child(label.into())
 }
 
-pub fn btn_primary(id: impl Into<ElementId>, label: &str, accent: u32) -> gpui::Stateful<gpui::Div> {
-    btn_common(
-        id,
-        label.to_string(),
-        BtnColors {
-            bg: accent,
-            bg_hover: lighten(accent),
-            fg: ACCENT_TEXT,
-        },
-    )
-}
-
-pub fn btn_secondary(id: impl Into<ElementId>, label: &str) -> gpui::Stateful<gpui::Div> {
-    btn_common(
-        id,
-        label.to_string(),
-        BtnColors {
-            bg: BG_TERTIARY,
-            bg_hover: BG_HOVER,
-            fg: TEXT_PRIMARY,
-        },
-    )
-}
-
-pub fn btn_ghost(id: impl Into<ElementId>, label: &str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .px(px(17.))
-        .py(px(8.))
-        .rounded(RADIUS_MD)
-        .text_sm()
-        .text_color(rgb(TEXT_SECONDARY))
-        .cursor_pointer()
-        .hover(|style| style.bg(rgb(BG_HOVER)))
-        .child(label.to_string())
-}
-
-/// Small install/uninstall pill button (`btn-small` in buttons.css).
-pub fn btn_pill(
+/// Pill button with a leading lucide icon (e.g. Download / Trash on packages).
+pub fn btn_pill_ic(
     id: impl Into<ElementId>,
     label: &str,
+    ic: &str,
     accent: u32,
     danger: bool,
 ) -> gpui::Stateful<gpui::Div> {
     let (bg, hover, fg) = if danger {
         (DANGER_MUTED, DANGER_MUTED_HOVER, DANGER)
     } else {
-        (accent, lighten(accent), ACCENT_TEXT)
+        (accent, lighten(accent), on_accent(accent))
     };
     div()
         .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(5.))
         .px(px(11.))
         .py(px(5.))
         .rounded(RADIUS_SM)
@@ -175,41 +157,14 @@ pub fn btn_pill(
         .text_color(rgb(fg))
         .cursor_pointer()
         .hover(move |style| style.bg(rgb(hover)))
+        .child(icon(ic, 12, fg))
         .child(label.to_string())
-}
-
-/// Small square icon button (edit ✎ / delete ✕).
-pub fn icon_btn(
-    id: impl Into<ElementId>,
-    glyph: &str,
-    color: u32,
-    danger: bool,
-) -> gpui::Stateful<gpui::Div> {
-    let bg = if danger {
-        DANGER_MUTED
-    } else {
-        BG_HOVER
-    };
-    div()
-        .id(id)
-        .w(px(28.))
-        .h(px(28.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(RADIUS_SM)
-        .text_sm()
-        .bg(rgb(bg))
-        .text_color(rgb(color))
-        .cursor_pointer()
-        .hover(|style| style.bg(rgb(if danger { DANGER_MUTED_HOVER } else { BG_HOVER })))
-        .child(glyph.to_string())
 }
 
 /// Legacy toggle switch: 38x22 pill with a sliding 16px knob (toggles.css).
 pub fn toggle(id: impl Into<ElementId>, on: bool, accent: u32) -> gpui::Stateful<gpui::Div> {
     let (track, knob, border) = if on {
-        (accent, ACCENT_TEXT, accent)
+        (accent, on_accent(accent), accent)
     } else {
         (BG_TERTIARY, TEXT_MUTED, BORDER)
     };
@@ -261,6 +216,338 @@ pub fn edit_shell(edit: Entity<LineEditor>, focused: bool, accent: u32) -> gpui:
         .border_1()
         .border_color(rgb(if focused { accent } else { BORDER }))
         .child(edit)
+}
+
+// ---------------------------------------------------------------------------
+// Icons (embedded lucide SVGs via the asset source)
+// ---------------------------------------------------------------------------
+
+/// Accepts float or integer size literals for icons (`14` vs `14.`).
+pub trait PixelSize {
+    fn to_f32_px(self) -> f32;
+}
+impl PixelSize for f32 {
+    fn to_f32_px(self) -> f32 {
+        self
+    }
+}
+impl PixelSize for i32 {
+    fn to_f32_px(self) -> f32 {
+        self as f32
+    }
+}
+impl PixelSize for u32 {
+    fn to_f32_px(self) -> f32 {
+        self as f32
+    }
+}
+
+/// Tintable monochrome SVG. `name` is the lucide icon file stem, e.g. "Zap".
+/// gpui rasterizes the stroke SVG to an alpha mask and fills it with the
+/// text color, so pass the desired tint as `color`.
+pub fn icon(name: &str, size_px: impl PixelSize, color: u32) -> gpui::Svg {
+    svg()
+        .path(SharedString::from(format!("icons/{name}.svg")))
+        .size(px(size_px.to_f32_px()))
+        .text_color(rgb(color))
+}
+
+/// Small square svg icon button (Edit2 / Trash / X rows).
+pub fn icon_btn_svg(
+    id: impl Into<ElementId>,
+    name: &str,
+    color: u32,
+    danger: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let bg = if danger { DANGER_MUTED } else { BG_HOVER };
+    div()
+        .id(id)
+        .w(px(28.))
+        .h(px(28.))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(RADIUS_SM)
+        .bg(rgb(bg))
+        .cursor_pointer()
+        .hover(|style| {
+            style.bg(rgb(if danger {
+                DANGER_MUTED_HOVER
+            } else {
+                BG_HOVER
+            }))
+        })
+        .child(icon(name, 14, color))
+}
+
+pub fn btn_secondary(id: impl Into<ElementId>, label: &str) -> gpui::Stateful<gpui::Div> {
+    btn_common(
+        id,
+        label.to_string(),
+        BtnColors {
+            bg: BG_TERTIARY,
+            bg_hover: BG_HOVER,
+            fg: TEXT_PRIMARY,
+        },
+    )
+}
+
+pub fn btn_ghost(id: impl Into<ElementId>, label: &str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .px(px(17.))
+        .py(px(8.))
+        .rounded(RADIUS_MD)
+        .text_sm()
+        .text_color(rgb(TEXT_SECONDARY))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(BG_HOVER)))
+        .child(label.to_string())
+}
+
+/// Button with a leading icon + label. `fg` is computed for the accent bg.
+pub fn btn_primary_ic(
+    id: impl Into<ElementId>,
+    label: &str,
+    ic: &str,
+    accent: u32,
+) -> gpui::Stateful<gpui::Div> {
+    let fg = on_accent(accent);
+    btn_common_with_ic(id, label, Some(ic), accent, lighten(accent), fg)
+}
+
+pub fn btn_secondary_ic(
+    id: impl Into<ElementId>,
+    label: &str,
+    ic: &str,
+) -> gpui::Stateful<gpui::Div> {
+    btn_common_with_ic(id, label, Some(ic), BG_TERTIARY, BG_HOVER, TEXT_PRIMARY)
+}
+
+pub fn btn_ghost_ic(id: impl Into<ElementId>, label: &str, ic: &str) -> gpui::Stateful<gpui::Div> {
+    let id = id.into();
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(7.))
+        .px(px(17.))
+        .py(px(8.))
+        .rounded(RADIUS_MD)
+        .text_sm()
+        .text_color(rgb(TEXT_SECONDARY))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(BG_HOVER)))
+        .child(icon(ic, 14, TEXT_SECONDARY))
+        .child(label.to_string())
+}
+
+fn btn_common_with_ic(
+    id: impl Into<ElementId>,
+    label: &str,
+    ic: Option<&str>,
+    bg: u32,
+    bg_hover: u32,
+    fg: u32,
+) -> gpui::Stateful<gpui::Div> {
+    let mut el = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(px(7.))
+        .px(px(17.))
+        .py(px(8.))
+        .rounded(RADIUS_MD)
+        .text_sm()
+        .bg(rgb(bg))
+        .text_color(rgb(fg))
+        .cursor_pointer()
+        .hover(move |style| style.bg(rgb(bg_hover)))
+        .child(label.to_string());
+    if let Some(ic) = ic {
+        el = el.child(icon(ic, 14, fg));
+    }
+    el
+}
+
+/// Search input: the shared editor inside an input shell with a Search icon.
+pub fn search_shell(edit: Entity<LineEditor>, focused: bool, accent: u32) -> gpui::Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.))
+        .flex_1()
+        .w_full()
+        .min_h(px(34.))
+        .px(px(10.))
+        .py(px(7.))
+        .rounded(RADIUS_MD)
+        .bg(rgb(BG_INPUT))
+        .border_1()
+        .border_color(rgb(if focused { accent } else { BORDER }))
+        .child(icon("Search", 14, if focused { accent } else { TEXT_MUTED }))
+        .flex_1()
+        .child(edit)
+}
+
+// ---------------------------------------------------------------------------
+// PopupSelect — a polished dropdown replacing the legacy <select>
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub struct SelectOption {
+    pub value: SharedString,
+    pub label: String,
+    /// Lucide icon file stem rendered before the label.
+    pub icon: Option<&'static str>,
+    /// One-line helper text shown muted on the second line.
+    pub desc: Option<String>,
+}
+
+/// A select-like control: button trigger with a ChevronDown that opens a
+/// floating dark card (deferred + anchored, so it escapes scroll clipping),
+/// hover states, per-item icons and a Check mark on the selected row.
+///
+/// Pass `on_toggle` (open/close, usually flips a bool + notify), `on_pick`
+/// (stores the choice + closes) and `on_close` (outside-click dismissal).
+pub fn popup_select<V: 'static>(
+    id: &'static str,
+    trigger_label: String,
+    trigger_icon: Option<&'static str>,
+    options: Vec<SelectOption>,
+    selected_value: &str,
+    open: bool,
+    min_w: Pixels,
+    accent: u32,
+    on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    on_pick: impl Fn(&mut V, &SelectOption, &mut Window, &mut Context<V>) + Clone + 'static,
+    on_close: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    cx: &Context<V>,
+) -> gpui::Stateful<gpui::Div> {
+    let trigger = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.))
+        .px(px(10.))
+        .py(px(7.))
+        .min_w(min_w)
+        .max_w(min_w + px(60.))
+        .rounded(RADIUS_SM)
+        .bg(rgb(BG_INPUT))
+        .border_1()
+        .border_color(rgb(if open { accent } else { BORDER }))
+        .text_sm()
+        .text_color(rgb(TEXT_PRIMARY))
+        .cursor_pointer()
+        .hover(|style| style.border_color(rgb(accent)))
+        .when_some(trigger_icon, |el, ic| {
+            el.child(icon(
+                ic,
+                14,
+                if open { accent } else { TEXT_SECONDARY },
+            ))
+        })
+        .child(div().flex_1().min_w_0().truncate().child(trigger_label))
+        .child(icon(
+            "ChevronDown",
+            14,
+            if open { accent } else { TEXT_MUTED },
+        ))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            (on_toggle)(this, window, cx);
+        }));
+
+    let mut card = div()
+        .id(SharedString::from(format!("{id}-menu")))
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(min_w)
+        .max_w(min_w + px(160.))
+        .py(px(4.))
+        .max_h(px(300.))
+        .overflow_y_scroll()
+        .rounded(RADIUS_MD)
+        .bg(rgb(0x202027))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .shadow_lg();
+    for opt in options {
+        let selected = opt.value.as_ref() == selected_value;
+        let fg = if selected { on_accent(accent) } else { TEXT_SECONDARY };
+        let mut row = div()
+            .id(SharedString::from(format!("{id}-opt-{}", opt.value)))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(RADIUS_SM)
+            .text_sm()
+            .when(selected, |el| el.bg(rgb(accent)))
+            .when(!selected, |el| el.hover(|s| s.bg(rgb(BG_HOVER))))
+            .cursor_pointer()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .children(opt.icon.map(|ic| icon(ic, 14, fg)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(fg))
+                            .child(opt.label.clone()),
+                    )
+                    .when(selected, |el| el.child(icon("Check", 14, fg))),
+            );
+        if let Some(desc) = &opt.desc {
+            row = row.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(if selected { fg } else { TEXT_MUTED }))
+                    .truncate()
+                    .child(desc.clone()),
+            );
+        }
+        card = card.child(
+            row.on_click(cx.listener({
+                let opt = opt.clone();
+                let on_pick = on_pick.clone();
+                move |this, _, window, cx| (on_pick)(this, &opt, window, cx)
+            })),
+        );
+    }
+    let card = card.on_mouse_down_out(cx.listener(move |this, _, window, cx| {
+        (on_close)(this, window, cx);
+    }));
+
+    div()
+        .id(SharedString::from(format!("{id}-wrap")))
+        .flex()
+        .flex_col()
+        .child(trigger)
+        .when(open, |el| {
+            el.child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopLeft)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(card),
+                )
+                .priority(1),
+            )
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -1074,5 +1361,58 @@ impl Render for LineEditor {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .child(EditElement { entity: cx.entity() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_hex_color_accepts_hashless_and_hashed() {
+        assert_eq!(parse_hex_color("#8b5cf6"), 0x8b5cf6);
+        assert_eq!(parse_hex_color("8b5cf6"), 0x8b5cf6);
+        assert_eq!(parse_hex_color(" #10b981 "), 0x10b981);
+        // bad input -> default violet
+        assert_eq!(parse_hex_color("nope"), DEFAULT_ACCENT);
+        assert_eq!(parse_hex_color("#12345"), 0x8b5cf6);
+        assert_eq!(parse_hex_color(""), 0x8b5cf6);
+    }
+
+    #[test]
+    fn on_accent_white_for_dark_accents_black_for_light() {
+        // violet/indigo/blue/cyan/emerald/orange/red family -> white ink
+        // (relative luminance below 0.4)
+        for accent in [0x8b5cf6, 0xa78bfa, 0x6366f1, 0x3b82f6, 0x06b6d4, 0x10b981, 0xf97316, 0xef4444] {
+            assert_eq!(on_accent(accent), 0xffffff, "accent {:06x}", accent);
+        }
+        // bright green / amber -> dark ink (luminance above 0.4)
+        for accent in [0x22c55e, 0xf59e0b] {
+            assert_eq!(on_accent(accent), 0x17171c, "accent {:06x}", accent);
+        }
+    }
+
+    #[test]
+    fn on_accent_extremes() {
+        // pure white bg -> black ink; pure black bg -> white ink
+        assert_eq!(on_accent(0xffffff), 0x17171c);
+        assert_eq!(on_accent(0x000000), 0xffffff);
+    }
+
+    #[test]
+    fn mix_over_blends_channels() {
+        // 50% gray over black
+        assert_eq!(mix_over(0x808080, 0.5, 0x000000), 0x404040);
+        // 100% keeps fg
+        assert_eq!(mix_over(0x102030, 1.0, 0xffffff), 0x102030);
+        // 0% keeps bg
+        assert_eq!(mix_over(0x102030, 0.0, 0x556677), 0x556677);
+    }
+
+    #[test]
+    fn lighten_mixes_toward_white() {
+        assert_eq!(lighten(0x000000), 0x404040); // 25% toward white
+        assert_eq!(lighten(0xffffff), 0xffffff);
+        assert!(lighten(0x8b5cf6) > 0x8b5cf6);
     }
 }

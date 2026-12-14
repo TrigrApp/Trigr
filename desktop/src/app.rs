@@ -8,13 +8,14 @@ use crate::i18n::t;
 use crate::settings::AppSettings;
 use crate::updater::{self, UPDATER_ENDPOINT};
 use crate::widgets::{
-    btn_ghost, btn_pill, btn_primary, btn_secondary, code_badge, edit_shell, hex_to_rgb,
-    icon_btn, mix_over, toggle, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY, BG_SIDEBAR,
-    BG_TERTIARY, BORDER, DANGER, DANGER_MUTED, LineEditor, RADIUS_LG, RADIUS_MD, RADIUS_SM,
-    SUCCESS, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    btn_ghost, btn_ghost_ic, btn_pill_ic, btn_primary_ic, btn_secondary, btn_secondary_ic,
+    code_badge, edit_shell, icon, icon_btn_svg, mix_over, on_accent, parse_hex_color,
+    popup_select, search_shell, toggle, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY,
+    BG_SIDEBAR, BG_TERTIARY, BORDER, DANGER, DANGER_MUTED, LineEditor, RADIUS_LG, RADIUS_MD,
+    RADIUS_SM, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use gpui::{
-    actions, div, prelude::*, px, rgb, rgba, Context, Entity, SharedString, Window,
+    actions, div, img, prelude::*, px, rgb, rgba, Context, Entity, SharedString, Window,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -108,6 +109,11 @@ pub struct TrigrApp {
     upd: UpdateState,
     upd_checked: bool,
     flash: Option<Flash>,
+    // explanations & popup controls
+    show_help: bool,
+    cat_pick_open: bool,
+    lang_pick_open: bool,
+    font_pick_open: bool,
 }
 
 impl TrigrApp {
@@ -136,7 +142,7 @@ impl TrigrApp {
             package_mgr,
             expander,
             settings: settings.clone(),
-            accent: hex_to_rgb(&settings.theme_color),
+            accent: parse_hex_color(&settings.theme_color),
             view: View::Triggers,
             collapsed: false,
             triggers: vec![],
@@ -157,6 +163,10 @@ impl TrigrApp {
             upd: UpdateState::Idle,
             upd_checked: false,
             flash: None,
+            show_help: false,
+            cat_pick_open: false,
+            lang_pick_open: false,
+            font_pick_open: false,
         };
         app.reload_data();
 
@@ -190,6 +200,10 @@ impl TrigrApp {
         self.view = view;
         self.trigger_form = None;
         self.gvar_form = None;
+        self.show_help = false;
+        self.cat_pick_open = false;
+        self.lang_pick_open = false;
+        self.font_pick_open = false;
         if view != View::PackageDetail {
             self.detail = None;
         }
@@ -254,7 +268,7 @@ impl TrigrApp {
         &self,
         cx: &Context<Self>,
         id: &'static str,
-        icon: &'static str,
+        icon_name: &str,
         label: String,
         active: bool,
         badge: Option<usize>,
@@ -285,7 +299,7 @@ impl TrigrApp {
             .text_color(rgb(fg))
             .cursor_pointer()
             .hover(move |style| style.bg(rgb(hover_bg)))
-            .child(div().w(px(16.)).text_sm().text_color(rgb(icon_fg)).child(icon.to_string()));
+            .child(div().w(px(16.)).flex().justify_center().child(icon(icon_name, 16, icon_fg)));
         if !collapsed {
             item = item.child(
                 div()
@@ -324,7 +338,7 @@ impl TrigrApp {
         let nav_trigger = self.nav_item(
             cx,
             "nav-triggers",
-            "✦",
+            "Zap",
             t(&lang, "sidebar.triggers"),
             self.view == View::Triggers,
             Some(self.triggers.len()),
@@ -333,22 +347,22 @@ impl TrigrApp {
         let nav_vars = self.nav_item(
             cx,
             "nav-vars",
-            "#",
+            "Hash",
             t(&lang, "sidebar.variables"),
             self.view == View::GlobalVars,
             Some(self.gvars.len()),
             View::GlobalVars,
         );
-        let nav_docs = self.nav_item(cx, "nav-docs", "ƒ", t(&lang, "sidebar.script"), self.view == View::ScriptLang, None, View::ScriptLang);
-        let nav_runner = self.nav_item(cx, "nav-runner", ">_", t(&lang, "sidebar.scriptrunner"), self.view == View::ScriptRunner, None, View::ScriptRunner);
-        let nav_pkgs = self.nav_item(cx, "nav-pkgs", "▣", t(&lang, "sidebar.packages"), self.view == View::Packages || self.view == View::PackageDetail, None, View::Packages);
-        let nav_settings = self.nav_item(cx, "nav-settings", "⚙", t(&lang, "sidebar.settings"), self.view == View::Settings, None, View::Settings);
+        let nav_docs = self.nav_item(cx, "nav-docs", "BookOpen", t(&lang, "sidebar.script"), self.view == View::ScriptLang, None, View::ScriptLang);
+        let nav_runner = self.nav_item(cx, "nav-runner", "Terminal", t(&lang, "sidebar.scriptrunner"), self.view == View::ScriptRunner, None, View::ScriptRunner);
+        let nav_pkgs = self.nav_item(cx, "nav-pkgs", "Package", t(&lang, "sidebar.packages"), self.view == View::Packages || self.view == View::PackageDetail, None, View::Packages);
+        let nav_settings = self.nav_item(cx, "nav-settings", "Settings", t(&lang, "sidebar.settings"), self.view == View::Settings, None, View::Settings);
 
         // Update banner (legacy sidebar footer).
         let update_banner = match &self.upd {
-            UpdateState::Available(_) => Some(("↥", "Update Available", accent)),
-            UpdateState::Downloading => Some(("↓", "Downloading...", TEXT_MUTED)),
-            UpdateState::Error => Some(("↺", "Update failed - try again", DANGER)),
+            UpdateState::Available(_) => Some(("ArrowUpFromLine", "Update Available", accent)),
+            UpdateState::Downloading => Some(("Loader", "Downloading...", TEXT_MUTED)),
+            UpdateState::Error => Some(("RefreshCw", "Update failed - try again", DANGER)),
             _ => None,
         };
 
@@ -374,21 +388,14 @@ impl TrigrApp {
                             .items_center()
                             .gap(px(8.))
                             .child(
-                                div()
-                                    .size(px(26.))
-                                    .rounded(px(8.))
-                                    .bg(rgb(mix_over(accent, 0.25, BG_SIDEBAR)))
-                                    .text_color(rgb(accent))
-                                    .text_sm()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child("✦"),
+                                // Brand logo (full-color SVG via img; rasterizes
+                                // through the asset source's embedded logo.svg).
+                                img("logo.svg")
+                                    .size(px(22.))
+                                    .flex_shrink_0(),
                             )
                             .when(!collapsed, |el| {
-                                el.child(
-                                    div().text_base().child("trigr"),
-                                )
+                                el.child(div().text_base().child("trigr"))
                             }),
                     )
                     .when(!collapsed, |el| {
@@ -401,11 +408,9 @@ impl TrigrApp {
                                 .items_center()
                                 .justify_center()
                                 .rounded(RADIUS_SM)
-                                .text_color(rgb(TEXT_MUTED))
-                                .text_sm()
                                 .cursor_pointer()
                                 .hover(|style| style.bg(rgb(BG_TERTIARY)))
-                                .child("‹")
+                                .child(icon("ChevronLeft", 14, TEXT_MUTED))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.collapsed = true;
                                     cx.notify();
@@ -434,7 +439,7 @@ impl TrigrApp {
                     .text_xs()
                     .text_color(rgb(color))
                     .cursor_pointer()
-                    .child(glyph.to_string())
+                    .child(icon(glyph, 14, color))
                     .when(!collapsed, |el| el.child(div().truncate().child(label.to_string())))
                     .on_click(cx.listener(|this, _, _, cx| this.on_update_banner_clicked(cx))),
             );
@@ -455,7 +460,7 @@ impl TrigrApp {
                         .text_color(rgb(TEXT_SECONDARY))
                         .cursor_pointer()
                         .hover(|style| style.bg(rgb(BG_TERTIARY)))
-                        .child("↓")
+                        .child(icon("Download", 14, TEXT_SECONDARY))
                         .child(t(&lang, "sidebar.export"))
                         .on_click(cx.listener(|this, _, _, cx| this.export_data(cx))),
                 )
@@ -473,7 +478,7 @@ impl TrigrApp {
                         .text_color(rgb(TEXT_SECONDARY))
                         .cursor_pointer()
                         .hover(|style| style.bg(rgb(BG_TERTIARY)))
-                        .child("↑")
+                        .child(icon("Upload", 14, TEXT_SECONDARY))
                         .child(t(&lang, "sidebar.import"))
                         .on_click(cx.listener(|this, _, _, cx| this.import_data(cx))),
                 );
@@ -491,7 +496,7 @@ impl TrigrApp {
                     .text_sm()
                     .cursor_pointer()
                     .hover(|style| style.bg(rgb(BG_TERTIARY)))
-                    .child("›")
+                    .child(icon("ChevronRight", 14, TEXT_MUTED))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.collapsed = false;
                         cx.notify();
@@ -525,7 +530,13 @@ impl TrigrApp {
             .child(inner)
     }
 
-    fn view_header(&self, title: String, subtitle: String, actions: Option<impl IntoElement>) -> gpui::Div {
+    fn view_header(
+        &self,
+        title: String,
+        subtitle: String,
+        ic: Option<&'static str>,
+        actions: Option<impl IntoElement>,
+    ) -> gpui::Div {
         let mut header = div()
             .flex()
             .flex_row()
@@ -537,7 +548,15 @@ impl TrigrApp {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_xl().child(title))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(10.))
+                            .children(ic.map(|ic| icon(ic, 18, self.accent)))
+                            .child(div().text_xl().child(title)),
+                    )
                     .child(div().text_sm().text_color(rgb(TEXT_SECONDARY)).child(subtitle)),
             );
         if let Some(a) = actions {
@@ -546,6 +565,67 @@ impl TrigrApp {
             );
         }
         header
+    }
+
+    /// The Info toggle placed next to view headers — reveals the per-view
+    /// "how this works" panel (`help_box`).
+    fn help_toggle(&self, lang: &str, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id("help-toggle")
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(5.))
+            .px(px(8.))
+            .py(px(5.))
+            .rounded(RADIUS_SM)
+            .text_xs()
+            .text_color(rgb(if self.show_help { self.accent } else { TEXT_MUTED }))
+            .bg(rgb(if self.show_help {
+                mix_over(self.accent, 0.14, BG_CARD)
+            } else {
+                BG_TERTIARY
+            }))
+            .cursor_pointer()
+            .hover(|style| style.text_color(rgb(TEXT_PRIMARY)))
+            .child(icon("Info", 13, if self.show_help { self.accent } else { TEXT_MUTED }))
+            .child(t(
+                lang,
+                if self.show_help { "help.hide" } else { "help.show" },
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.show_help = !this.show_help;
+                cx.notify();
+            }))
+    }
+
+    /// The "how this works" panel for the current view (None when collapsed).
+    fn help_box(&self, lang: &str, key: &str) -> Option<gpui::Div> {
+        if !self.show_help {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(10.))
+                .mb(px(14.))
+                .px(px(12.))
+                .py(px(9.))
+                .rounded(RADIUS_MD)
+                .bg(rgb(mix_over(self.accent, 0.08, BG_CARD)))
+                .border_1()
+                .border_color(rgb(mix_over(self.accent, 0.25, BG_CARD)))
+                .child(icon("Info", 14, self.accent))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_xs()
+                        .text_color(rgb(TEXT_SECONDARY))
+                        .child(t(lang, key)),
+                ),
+        )
     }
 
     fn empty_state(&self, title: String, hint: String) -> gpui::Div {
@@ -599,14 +679,28 @@ impl TrigrApp {
         let accent = self.accent;
         let filtered = self.filtered_triggers(cx);
 
-        let new_btn = btn_primary("btn-new-trigger", &t(&lang, "triggers.new"), accent).on_click(
+        let new_btn = btn_primary_ic("btn-new-trigger", &t(&lang, "triggers.new"), "Plus", accent).on_click(
             cx.listener(|this, _, window, cx| this.open_trigger_form(None, window, cx)),
         );
 
         let mut col = div()
             .flex()
             .flex_col()
-            .child(self.view_header(t(&lang, "triggers.title"), t(&lang, "triggers.subtitle"), Some(new_btn)));
+            .child(self.view_header(
+                t(&lang, "triggers.title"),
+                t(&lang, "triggers.subtitle"),
+                Some("Zap"),
+                Some(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(self.help_toggle(&lang, cx))
+                        .child(new_btn),
+                ),
+            ))
+            .children(self.help_box(&lang, "help.triggers"));
 
         // form panel
         if self.trigger_form.is_some() {
@@ -622,7 +716,7 @@ impl TrigrApp {
                 .items_center()
                 .gap(px(8.))
                 .mb(px(14.))
-                .child(edit_shell(self.search.clone(), search_focused, accent)),
+                .child(search_shell(self.search.clone(), search_focused, accent)),
         );
 
         if self.triggers.is_empty() {
@@ -658,7 +752,11 @@ impl TrigrApp {
                         .text_color(rgb(TEXT_SECONDARY))
                         .cursor_pointer()
                         .hover(|style| style.text_color(rgb(TEXT_PRIMARY)))
-                        .child(if is_collapsed { "▸".to_string() } else { "▾".to_string() })
+                        .child(icon(
+                            if is_collapsed { "ChevronRight" } else { "ChevronDown" },
+                            14,
+                            TEXT_MUTED,
+                        ))
                         .child(div().child(cat.clone()))
                         .child(
                             div()
@@ -719,7 +817,7 @@ impl TrigrApp {
                     .text_xs()
                     .text_color(rgb(accent))
                     .bg(rgb(mix_over(accent, 0.15, BG_CARD)))
-                    .child("●")
+                    .child(icon("Workflow", 12, accent))
                     .child("args"),
             )
         } else {
@@ -753,14 +851,14 @@ impl TrigrApp {
                         }),
                     ))
                     .child(
-                        icon_btn(SharedString::from(format!("ed-{}", id)), "✎", TEXT_SECONDARY, false)
+                        icon_btn_svg(SharedString::from(format!("ed-{}", id)), "Edit2", TEXT_SECONDARY, false)
                             .on_click(cx.listener({
                                 let id = id.clone();
                                 move |this, _, window, cx| this.open_trigger_form(Some(id.clone()), window, cx)
                             })),
                     )
                     .child(
-                        icon_btn(SharedString::from(format!("del-{}", id)), "✕", DANGER, true).on_click(
+                        icon_btn_svg(SharedString::from(format!("del-{}", id)), "Trash", DANGER, true).on_click(
                             cx.listener({
                                 let id = id.clone();
                                 move |this, _, _, cx| this.delete_trigger(&id, cx)
@@ -770,11 +868,19 @@ impl TrigrApp {
             )
             .child(
                 div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
                     .mt(px(6.))
-                    .text_sm()
-                    .text_color(rgb(TEXT_SECONDARY))
-                    .truncate()
-                    .child(t.replacement.clone()),
+                    .child(icon("ArrowRight", 12, TEXT_MUTED))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .truncate()
+                            .child(t.replacement.clone()),
+                    ),
             )
     }
 
@@ -832,23 +938,37 @@ impl TrigrApp {
         let cat_focused = form.category.read(cx).is_focused(window);
         let repl_focused = form.replacement.read(cx).is_focused(window);
 
-        // existing categories as quick-chips (subset of the legacy dropdown)
-        let cat_q = form.category.read(cx).text().trim().to_lowercase();
-        let chips: Vec<String> = {
-            let mut out = Vec::new();
-            for t in &self.triggers {
-                if !t.category.is_empty()
-                    && !out.contains(&t.category)
-                    && (cat_q.is_empty() || t.category.to_lowercase().contains(&cat_q))
-                {
-                    out.push(t.category.clone());
-                }
-                if out.len() >= 8 {
-                    break;
-                }
-            }
-            out
+        // existing categories as PopupSelect options (quick-pick dropdown)
+        let cat_selected = form.category.read(cx).text().trim().to_string();
+        let cat_pick_label = if cat_selected.is_empty() {
+            t(&lang, "trigger.category_pick")
+        } else {
+            cat_selected.clone()
         };
+        let cat_options: Vec<SelectOption> = {
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut opts = Vec::new();
+            for tr in &self.triggers {
+                if tr.category.is_empty() || !seen.insert(tr.category.clone()) {
+                    continue;
+                }
+                let n = self
+                    .triggers
+                    .iter()
+                    .filter(|x| x.category == tr.category)
+                    .count();
+                opts.push(SelectOption {
+                    value: tr.category.clone().into(),
+                    label: tr.category.clone(),
+                    icon: None,
+                    desc: Some(format!("{n} {}", t(&lang, "packages.triggers"))),
+                });
+            }
+            opts.sort_by(|a, b| a.label.cmp(&b.label));
+            opts.truncate(12);
+            opts
+        };
+        let this_cat_open = self.cat_pick_open;
 
         let title = if is_edit {
             t(&lang, "trigger.form.edit")
@@ -876,91 +996,112 @@ impl TrigrApp {
                     .mb(px(12.))
                     .child(div().text_lg().child(title))
                     .child(
-                        icon_btn("form-close", "✕", TEXT_MUTED, false).on_click(cx.listener(
+                        icon_btn_svg("form-close", "X", TEXT_MUTED, false).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.trigger_form = None;
+                                this.cat_pick_open = false;
                                 cx.notify();
                             },
                         )),
                     ),
             )
-            // fields row
+            // fields row: trigger text + category (free input + existing picks)
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .gap(px(12.))
+                    .items_start()
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
-                            .gap(px(6.))
-                            .child(field_label(t(&lang, "trigger.text")))
-                            .child(edit_shell(form.text.clone(), text_focused, accent)),
+                            .gap(px(4.))
+                            .child(self.field_label(&lang, "trigger.text", "Zap"))
+                            .child(edit_shell(form.text.clone(), text_focused, accent))
+                            .children(self.field_help(&lang, "trigger.help.text")),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
-                            .gap(px(6.))
-                            .child(field_label(t(&lang, "trigger.category")))
-                            .child(edit_shell(form.category.clone(), cat_focused, accent)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px(6.))
-                    .flex_wrap()
-                    .mt(px(8.))
-                    .children(chips.into_iter().map(move |c| {
-                        let id = SharedString::from(format!("chip-{}", c));
-                        div()
-                            .id(id)
-                            .px(px(7.))
-                            .py(px(2.))
-                            .rounded(RADIUS_SM)
-                            .text_sm()
-                            .bg(rgb(mix_over(accent, 0.12, BG_CARD)))
-                            .text_color(rgb(accent))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(mix_over(accent, 0.25, BG_CARD))))
-                            .child(c.clone())
-                            .on_click(cx.listener({
-                                let c = c.clone();
-                                move |this, _, _, cx| {
-                                    if let Some(f) = this.trigger_form.as_ref() {
-                                        let text = c.clone();
-                                        f.category.update(cx, |e, cx| {
-                                            e.set_text(&text);
+                            .gap(px(4.))
+                            .items_start()
+                            .child(self.field_label(&lang, "trigger.category", "Hash"))
+                            .child(edit_shell(form.category.clone(), cat_focused, accent))
+                            .child(
+                                // quick-pick dropdown over existing categories
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .justify_start()
+                                    .children(Some(popup_select(
+                                        "cat-pick",
+                                        cat_pick_label,
+                                        Some("Hash"),
+                                        cat_options,
+                                        &cat_selected,
+                                        this_cat_open,
+                                        px(170.),
+                                        accent,
+                                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                                            if this.cat_pick_open {
+                                                this.cat_pick_open = false;
+                                            } else {
+                                                this.cat_pick_open = true;
+                                            }
                                             cx.notify();
-                                        });
-                                    }
-                                }
-                            }))
-                    })),
+                                        },
+                                        |this: &mut Self, opt: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
+                                            if let Some(f) = this.trigger_form.as_ref() {
+                                                let text = opt.value.to_string();
+                                                f.category.update(cx, |e, cx| {
+                                                    e.set_text(&text);
+                                                    cx.notify();
+                                                });
+                                            }
+                                            this.cat_pick_open = false;
+                                            cx.notify();
+                                        },
+                                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                                            this.cat_pick_open = false;
+                                            cx.notify();
+                                        },
+                                        cx,
+                                    ))),
+                            ),
+                    ),
             )
             // replacement
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(px(4.))
                     .mt(px(10.))
-                    .child(field_label(t(&lang, "trigger.replacement")))
-                    .child(edit_shell(form.replacement.clone(), repl_focused, accent)),
+                    .child(self.field_label(&lang, "trigger.replacement", "Code"))
+                    .child(edit_shell(form.replacement.clone(), repl_focused, accent))
+                    .children(self.field_help(&lang, "trigger.help.replacement")),
             )
-            // per-trigger vars editor (task addition over legacy pass-through)
+            // per-trigger vars editor
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(6.))
                     .mt(px(12.))
-                    .child(div().text_sm().child("Variables"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(icon("Variable", 12, TEXT_MUTED))
+                            .child(div().text_sm().child("Variables")),
+                    )
+                    .children(self.field_help(&lang, "trigger.help.vars"))
                     .children(form.vars.iter().enumerate().map(|(i, v)| {
                         let name = v.name.clone();
                         div()
@@ -978,7 +1119,7 @@ impl TrigrApp {
                                     .child(v.script.clone()),
                             )
                             .child(
-                                icon_btn(SharedString::from(format!("var-del-{}", i)), "✕", DANGER, true)
+                                icon_btn_svg(SharedString::from(format!("var-del-{}", i)), "Trash", DANGER, true)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(f) = this.trigger_form.as_mut() {
                                             f.vars.remove(i);
@@ -1051,6 +1192,7 @@ impl TrigrApp {
                                 div()
                                     .flex()
                                     .flex_col()
+                                    .gap(px(2.))
                                     .child(
                                         div()
                                             .text_sm()
@@ -1060,12 +1202,21 @@ impl TrigrApp {
                                         div()
                                             .text_xs()
                                             .text_color(rgb(TEXT_MUTED))
-                                            .child(format!(
-                                                "{} {}",
-                                                t(&lang, "trigger.args_desc"),
-                                                this_ender(self)
-                                            )),
-                                    ),
+                                            .child(t(&lang, "trigger.args_desc")),
+                                    )
+                                    .when(form.args_mode, |el| {
+                                        el.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(mix_over(accent, 0.65, TEXT_PRIMARY)))
+                                                .child(crate::i18n::t_with(
+                                                    &lang,
+                                                    "trigger.args_hint",
+                                                    &[("ender", &self.settings.ender_char)],
+                                                )),
+                                        )
+                                    })
+                                    .children(self.field_help(&lang, "trigger.args_help")),
                             ),
                     )
                     .child(
@@ -1075,12 +1226,11 @@ impl TrigrApp {
                             .items_center()
                             .gap(px(8.))
                             .child(
-                                btn_secondary("form-preview", &t(&lang, "trigger.preview")).on_click(
-                                    cx.listener(|this, _, _, cx| this.preview_trigger_form(cx)),
-                                ),
+                                btn_secondary_ic("form-preview", &t(&lang, "trigger.preview"), "Eye")
+                                    .on_click(cx.listener(|this, _, _, cx| this.preview_trigger_form(cx))),
                             )
                             .child(
-                                btn_primary("form-save", &save_label, accent).on_click(cx.listener(
+                                btn_primary_ic("form-save", &save_label, "Check", accent).on_click(cx.listener(
                                     |this, _, _, cx| this.save_trigger_form(cx),
                                 )),
                             ),
@@ -1121,6 +1271,32 @@ impl TrigrApp {
         out.into_any_element()
     }
 
+    /// A small muted form label with an icon.
+    fn field_label(&self, _lang: &str, key: &str, ic: &str) -> gpui::Div {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(5.))
+            .child(icon(ic, 12, TEXT_MUTED))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(TEXT_MUTED))
+                    .child(t(_lang, key)),
+            )
+    }
+
+    /// One-line muted helper text under a form control (demand: explanations).
+    fn field_help(&self, lang: &str, key: &str) -> Option<gpui::Div> {
+        Some(
+            div()
+                .text_xs()
+                .text_color(rgb(TEXT_MUTED))
+                .child(t(lang, key)),
+        )
+    }
+
     // ------------------------------------------------------------------
     // Global vars view
     // ------------------------------------------------------------------
@@ -1129,7 +1305,7 @@ impl TrigrApp {
         let lang = self.settings.language.clone();
         let accent = self.accent;
 
-        let new_btn = btn_primary("btn-new-gvar", &t(&lang, "variables.new"), accent).on_click(
+        let new_btn = btn_primary_ic("btn-new-gvar", &t(&lang, "variables.new"), "Plus", accent).on_click(
             cx.listener(|this, _, window, cx| this.open_gvar_form(None, window, cx)),
         );
 
@@ -1139,8 +1315,18 @@ impl TrigrApp {
             .child(self.view_header(
                 t(&lang, "variables.title"),
                 t(&lang, "variables.subtitle"),
-                Some(new_btn),
-            ));
+                Some("Variable"),
+                Some(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(self.help_toggle(&lang, cx))
+                        .child(new_btn),
+                ),
+            ))
+            .children(self.help_box(&lang, "help.variables"));
 
         if self.gvar_form.is_some() {
             col = col.child(self.render_gvar_form(window, cx));
@@ -1171,14 +1357,14 @@ impl TrigrApp {
                                         })),
                                 )
                                 .child(
-                                    icon_btn(SharedString::from(format!("gved-{}", id)), "✎", TEXT_SECONDARY, false)
+                                    icon_btn_svg(SharedString::from(format!("gved-{}", id)), "Edit2", TEXT_SECONDARY, false)
                                         .on_click(cx.listener({
                                             let id = id.clone();
                                             move |this, _, window, cx| this.open_gvar_form(Some(id.clone()), window, cx)
                                         })),
                                 )
                                 .child(
-                                    icon_btn(SharedString::from(format!("gvdel-{}", id)), "✕", DANGER, true).on_click(
+                                    icon_btn_svg(SharedString::from(format!("gvdel-{}", id)), "Trash", DANGER, true).on_click(
                                         cx.listener({
                                             let id = id.clone();
                                             move |this, _, _, cx| this.delete_gvar(&id, cx)
@@ -1188,11 +1374,19 @@ impl TrigrApp {
                         )
                         .child(
                             div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
                                 .mt(px(6.))
-                                .text_sm()
-                                .text_color(rgb(TEXT_SECONDARY))
-                                .truncate()
-                                .child(v.script.clone()),
+                                .child(icon("ArrowRight", 12, TEXT_MUTED))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(rgb(TEXT_SECONDARY))
+                                        .truncate()
+                                        .child(v.script.clone()),
+                                ),
                         ),
                 );
             }
@@ -1267,7 +1461,7 @@ impl TrigrApp {
                     .mb(px(12.))
                     .child(div().text_lg().child(title))
                     .child(
-                        icon_btn("gform-close", "✕", TEXT_MUTED, false).on_click(cx.listener(
+                        icon_btn_svg("gform-close", "X", TEXT_MUTED, false).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.gvar_form = None;
                                 cx.notify();
@@ -1279,18 +1473,19 @@ impl TrigrApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
-                    .child(field_label(t(&lang, "variables.name")))
+                    .gap(px(4.))
+                    .child(self.field_label(&lang, "variables.name", "Braces"))
                     .child(edit_shell(form.name.clone(), name_focused, accent)),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(px(4.))
                     .mt(px(10.))
-                    .child(field_label(t(&lang, "variables.script")))
-                    .child(edit_shell(form.script.clone(), script_focused, accent)),
+                    .child(self.field_label(&lang, "variables.script", "Code"))
+                    .child(edit_shell(form.script.clone(), script_focused, accent))
+                    .children(self.field_help(&lang, "help.variables")),
             )
             .child(
                 div()
@@ -1300,11 +1495,11 @@ impl TrigrApp {
                     .gap(px(8.))
                     .mt(px(14.))
                     .child(
-                        btn_secondary("gform-preview", &t(&lang, "variable.preview"))
+                        btn_secondary_ic("gform-preview", &t(&lang, "variable.preview"), "Eye")
                             .on_click(cx.listener(|this, _, _, cx| this.preview_gvar_form(cx))),
                     )
                     .child(
-                        btn_primary("gform-save", &save_label, accent)
+                        btn_primary_ic("gform-save", &save_label, "Check", accent)
                             .on_click(cx.listener(|this, _, _, cx| this.save_gvar_form(cx))),
                     )
                     .child(
@@ -1367,8 +1562,10 @@ impl TrigrApp {
         let mut col = div().flex().flex_col().child(self.view_header(
             t(&lang, "packages.title"),
             t(&lang, "packages.subtitle"),
-            None::<gpui::Div>,
-        ));
+            Some("Package"),
+            Some(self.help_toggle(&lang, cx)),
+        ))
+        .children(self.help_box(&lang, "help.packages"));
 
         let search_focused = self.search.read(cx).is_focused(window);
         col = col.child(
@@ -1378,7 +1575,7 @@ impl TrigrApp {
                 .items_center()
                 .gap(px(8.))
                 .mb(px(14.))
-                .child(edit_shell(self.search.clone(), search_focused, accent)),
+                .child(search_shell(self.search.clone(), search_focused, accent)),
         );
 
         if filtered.is_empty() {
@@ -1399,11 +1596,10 @@ impl TrigrApp {
                                 .size(px(34.))
                                 .rounded(RADIUS_MD)
                                 .bg(rgb(mix_over(accent, 0.15, BG_CARD)))
-                                .text_color(rgb(accent))
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child("▣"),
+                                .child(icon("Package", 18, accent)),
                         )
                         .child(
                             div()
@@ -1451,27 +1647,31 @@ impl TrigrApp {
                                 .items_center()
                                 .gap(px(6.))
                                 .child(
-                                    btn_ghost(SharedString::from(format!("pkgview-{}", pid)), &t(&lang, "packages.view"))
-                                        .on_click(cx.listener({
-                                            let pid = pid.clone();
-                                            move |this, _, _, cx| {
-                                                if let Some(p) = this.packages.iter().find(|p| p.id == pid) {
-                                                    this.detail = Some(p.clone());
-                                                }
-                                                this.set_view(View::PackageDetail, cx);
+                                    btn_ghost_ic(
+                                        SharedString::from(format!("pkgview-{}", pid)),
+                                        &t(&lang, "packages.view"),
+                                        "ChevronRight",
+                                    )
+                                    .on_click(cx.listener({
+                                        let pid = pid.clone();
+                                        move |this, _, _, cx| {
+                                            if let Some(p) = this.packages.iter().find(|p| p.id == pid) {
+                                                this.detail = Some(p.clone());
                                             }
-                                        })),
+                                            this.set_view(View::PackageDetail, cx);
+                                        }
+                                    })),
                                 )
                                 .child(
                                     if installed {
-                                        btn_pill(SharedString::from(format!("pkgun-{}", pid)), &t(&lang, "packages.uninstall"), accent, true)
+                                        btn_pill_ic(SharedString::from(format!("pkgun-{}", pid)), &t(&lang, "packages.uninstall"), "Trash", accent, true)
                                             .on_click(cx.listener({
                                                 let pid = pid.clone();
                                                 move |this, _, _, cx| this.uninstall_package(&pid, cx)
                                             }))
                                             .into_any_element()
                                     } else {
-                                        btn_pill(SharedString::from(format!("pkgin-{}", pid)), &t(&lang, "packages.install"), accent, false)
+                                        btn_pill_ic(SharedString::from(format!("pkgin-{}", pid)), &t(&lang, "packages.install"), "Download", accent, false)
                                             .on_click(cx.listener({
                                                 let pid = pid.clone();
                                                 move |this, _, _, cx| this.install_package(&pid, cx)
@@ -1508,6 +1708,7 @@ impl TrigrApp {
             self.view_header(
                 p.name.clone(),
                 p.description.clone(),
+                Some("Package"),
                 Some(
                     div()
                         .flex()
@@ -1515,19 +1716,19 @@ impl TrigrApp {
                         .items_center()
                         .gap(px(8.))
                         .child(
-                            btn_ghost("pkg-back", &t(&lang, "packages.back")).on_click(cx.listener(
+                            btn_ghost_ic("pkg-back", &t(&lang, "packages.back"), "ChevronLeft").on_click(cx.listener(
                                 |this, _, _, cx| this.set_view(View::Packages, cx),
                             )),
                         )
                         .child(if installed {
-                            btn_pill("pkgdetail-un", &t(&lang, "packages.uninstall"), accent, true)
+                            btn_pill_ic("pkgdetail-un", &t(&lang, "packages.uninstall"), "Trash", accent, true)
                                 .on_click(cx.listener({
                                     let pid = pid.clone();
                                     move |this, _, _, cx| this.uninstall_package(&pid, cx)
                                 }))
                                 .into_any_element()
                         } else {
-                            btn_pill("pkgdetail-in", &t(&lang, "packages.install"), accent, false)
+                            btn_pill_ic("pkgdetail-in", &t(&lang, "packages.install"), "Download", accent, false)
                                 .on_click(cx.listener({
                                     let pid = pid.clone();
                                     move |this, _, _, cx| this.install_package(&pid, cx)
@@ -1575,7 +1776,7 @@ impl TrigrApp {
                     .border_color(rgb(BORDER))
                     .mb(px(4.))
                     .child(code_badge(tr.trigger_text.clone(), accent))
-                    .child(div().text_sm().text_color(rgb(TEXT_MUTED)).child("→"))
+                    .child(icon("ArrowRight", 12, TEXT_MUTED))
                     .child(
                         div()
                             .flex_1()
@@ -1605,13 +1806,19 @@ impl TrigrApp {
 
     fn view_script_lang(&self, _window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let lang = self.settings.language.clone();
-        let col = div().flex().flex_col().child(self.view_header(
-            t(&lang, "script.title"),
-            t(&lang, "script.subtitle"),
-            Some(btn_secondary("docs-runner", &t(&lang, "sidebar.scriptrunner")).on_click(
-                cx.listener(|this, _, _, cx| this.set_view(View::ScriptRunner, cx)),
-            )),
-        ));
+        let col = div().flex().flex_col()
+            .child(self.view_header(
+                t(&lang, "script.title"),
+                t(&lang, "script.subtitle"),
+                Some("BookOpen"),
+                Some(self.help_toggle(&lang, cx)),
+            ))
+            .children(self.help_box(&lang, "help.docs"))
+            .child(
+                btn_secondary_ic("docs-runner", &t(&lang, "sidebar.scriptrunner"), "Terminal").on_click(
+                    cx.listener(|this, _, _, cx| this.set_view(View::ScriptRunner, cx)),
+                ),
+            );
 
 
         let mut sections = div().flex().flex_col().gap(px(12.));
@@ -1697,12 +1904,12 @@ impl TrigrApp {
         let accent = self.accent;
         let _lang = self.settings.language.clone();
 
-        let run_btn = btn_primary("runner-run", "Run", accent).on_click(cx.listener(
+        let run_btn = btn_primary_ic("runner-run", "Run", "Play", accent).on_click(cx.listener(
             |this, _ev, window, cx| {
                 TrigrApp::run(this, &RunScript, window, cx);
             },
         ));
-        let docs_btn = btn_secondary("runner-docs", "Docs").on_click(cx.listener(|this, _, _, cx| {
+        let docs_btn = btn_secondary_ic("runner-docs", "Docs", "BookOpen").on_click(cx.listener(|this, _, _, cx| {
             this.set_view(View::ScriptLang, cx)
         }));
 
@@ -1716,19 +1923,22 @@ impl TrigrApp {
                 self.view_header(
                     "Script Runner".to_string(),
                     "Test and experiment with Trill expressions in real time".to_string(),
+                    Some("Terminal"),
                     Some(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
                             .gap(px(8.))
+                            .child(self.help_toggle(&_lang, cx))
                             .child(run_btn)
                             .child(docs_btn),
                     ),
                 ),
-            );
+            )
+            .children(self.help_box(&_lang, "help.runner"));
 
-        // quick examples
+        // quick examples (one-line description under each pill: demand #3)
         col = col.child(
             div()
                 .flex()
@@ -1739,6 +1949,10 @@ impl TrigrApp {
                 .children(QUICK_EXAMPLES.iter().map(|(name, code)| {
                     div()
                         .id(SharedString::from(format!("quick-{}", name)))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.))
                         .px(px(10.))
                         .py(px(5.))
                         .rounded(px(16.))
@@ -1753,7 +1967,13 @@ impl TrigrApp {
                                 .text_color(rgb(accent))
                                 .bg(rgb(mix_over(accent, 0.1, BG_INPUT)))
                         })
+                        .child(icon("Play", 10, TEXT_MUTED))
                         .child(name.to_string())
+                        .child(
+                            div()
+                                .text_color(rgb(TEXT_MUTED))
+                                .child(t(&_lang, &format!("runner.example.{}", name.to_lowercase()))),
+                        )
                         .on_click(cx.listener({
                             let code = code.to_string();
                             move |this, _, _, cx| {
@@ -1801,7 +2021,7 @@ impl TrigrApp {
                             .child(format!("Args ({})", n_args)),
                     )
                     .child(
-                        btn_secondary("arg-add", "+ Add").on_click(cx.listener(|this, _, _, cx| {
+                        btn_secondary_ic("arg-add", "Add", "Plus").on_click(cx.listener(|this, _, _, cx| {
                             let n = this.arg_edits.len();
                             this.arg_edits
                                 .push(LineEditor::entity(false, &format!("arg[{}]", n), "", 1, cx));
@@ -1826,7 +2046,7 @@ impl TrigrApp {
                     )
                     .child(edit_shell(edit.clone(), focused, accent))
                     .child(
-                        icon_btn(SharedString::from(format!("arg-del-{}", i)), "✕", TEXT_MUTED, false)
+                        icon_btn_svg(SharedString::from(format!("arg-del-{}", i)), "X", TEXT_MUTED, false)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.arg_edits.len() > 1 {
                                     this.arg_edits.remove(i);
@@ -1847,9 +2067,9 @@ impl TrigrApp {
 
         // output
         if let Some(out) = &self.run_out {
-            let (label, body, color, mark) = match out {
-                Ok(v) => ("Output", v.clone(), TEXT_PRIMARY, "▸"),
-                Err(e) => ("Error", e.clone(), DANGER, "✗"),
+            let (label, body, color) = match out {
+                Ok(v) => ("Output", v.clone(), TEXT_PRIMARY),
+                Err(e) => ("Error", e.clone(), DANGER),
             };
             col = col.child(
                 div()
@@ -1879,7 +2099,7 @@ impl TrigrApp {
                             )
                             .child(
                                 if out.is_ok() {
-                                    btn_ghost("copy-output", "Copy result")
+                                    btn_ghost_ic("copy-output", "Copy result", "Copy")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             if let Some(Ok(v)) = &this.run_out {
                                                 cx.write_to_clipboard(
@@ -1890,7 +2110,7 @@ impl TrigrApp {
                                         }))
                                         .into_any_element()
                                 } else {
-                                    btn_ghost("clear-output", "Clear")
+                                    btn_ghost_ic("clear-output", "Clear", "X")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.run_out = None;
                                             cx.notify();
@@ -1907,7 +2127,11 @@ impl TrigrApp {
                             .mt(px(4.))
                             .text_sm()
                             .text_color(rgb(color))
-                            .child(mark.to_string())
+                            .child(icon(
+                                if out.is_ok() { "ArrowRight" } else { "X" },
+                                13,
+                                color,
+                            ))
                             .child(div().flex_1().min_w_0().child(body)),
                     ),
             );
@@ -1928,13 +2152,25 @@ impl TrigrApp {
                             .text_xs()
                             .text_color(rgb(TEXT_MUTED))
                             .cursor_pointer()
-                            .child(if self.recents_open { "▾" } else { "▸" })
+                            .child(icon(
+                                if self.recents_open { "ChevronDown" } else { "ChevronRight" },
+                                12,
+                                TEXT_MUTED,
+                            ))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.recents_open = !this.recents_open;
                                 cx.notify();
                             })),
                     )
-                    .child(div().text_sm().child("Recent Scripts"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(icon("Clock", 12, TEXT_MUTED))
+                            .child(div().text_sm().child("Recent Scripts")),
+                    )
                     .child(
                         div()
                             .px(px(6.))
@@ -2043,9 +2279,11 @@ impl TrigrApp {
             self.view_header(
                 t(&lang, "settings.title"),
                 t(&lang, "settings.subtitle"),
-                None::<gpui::Div>,
+                Some("Settings"),
+                Some(self.help_toggle(&lang, cx)),
             ),
-        );
+        )
+        .children(self.help_box(&lang, "help.settings"));
 
         if self.flash_active() {
             if let Some(f) = &self.flash {
@@ -2058,7 +2296,7 @@ impl TrigrApp {
                         .text_xs()
                         .text_color(rgb(SUCCESS))
                         .mb(px(8.))
-                        .child("✓")
+                        .child(icon("Check", 13, SUCCESS))
                         .child(f.msg.clone()),
                 );
             }
@@ -2073,96 +2311,153 @@ impl TrigrApp {
                     .id(SharedString::from(format!("swatch-{:06x}", c)))
                     .w(px(22.))
                     .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .rounded(RADIUS_SM)
                     .bg(rgb(c))
                     .border_1()
                     .border_color(rgb(if is_current { TEXT_PRIMARY } else { BORDER }))
                     .cursor_pointer()
                     .hover(|style| style.border_color(rgb(TEXT_PRIMARY)))
+                    .when(is_current, |el| el.child(icon("Check", 13, on_accent(c))))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_theme_color(c, cx))),
             );
         }
+
+        // font-size dropdown options (12..20)
+        let font_size = self.settings.font_size;
+        let font_options = (12..=20u32)
+            .map(|v| SelectOption {
+                value: format!("{v}").into(),
+                label: format!("{v} px"),
+                icon: None,
+                desc: None,
+            })
+            .collect::<Vec<_>>();
+
+        // language dropdown options
+        let lang_code = self.settings.language.clone();
+        let lang_options: Vec<SelectOption> = crate::i18n::LANGUAGES
+            .iter()
+            .map(|(code, label)| SelectOption {
+                value: (*code).into(),
+                label: label.to_string(),
+                icon: None,
+                desc: None,
+            })
+            .collect();
+
         col = col.child(
-            settings_card("Appearance").child(
-                settings_row(
+            settings_card("Appearance")
+                .child(settings_row(
                     t(&lang, "settings.theme_color"),
                     t(&lang, "settings.theme_color_desc"),
-                    swatches,
-                ),
-            )
-            .child(settings_row(
-                t(&lang, "settings.font_size"),
-                t(&lang, "settings.font_size_desc"),
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        icon_btn("font-minus", "−", TEXT_SECONDARY, false).on_click(cx.listener(
-                            |this, _, _, cx| this.step_font_size(-1, cx),
-                        )),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(TEXT_PRIMARY))
-                            .w(px(44.))
-                            .text_center()
-                            .child(format!("{}", self.settings.font_size)),
-                    )
-                    .child(
-                        icon_btn("font-plus", "+", TEXT_SECONDARY, false).on_click(cx.listener(
-                            |this, _, _, cx| this.step_font_size(1, cx),
-                        )),
-                    )
-                    .child(div().text_xs().text_color(rgb(TEXT_MUTED)).child("px")),
-            )),
+                    Some(t(&lang, "settings.theme_help")),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(icon("Palette", 14, TEXT_MUTED))
+                        .child(swatches),
+                ))
+                .child(settings_row(
+                    t(&lang, "settings.font_size"),
+                    t(&lang, "settings.font_size_desc"),
+                    Some(t(&lang, "settings.font_help")),
+                    popup_select(
+                        "font-size-pick",
+                        format!("{font_size} px"),
+                        None,
+                        font_options,
+                        &format!("{font_size}"),
+                        self.font_pick_open,
+                        px(110.),
+                        accent,
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.font_pick_open = !this.font_pick_open;
+                            cx.notify();
+                        },
+                        |this: &mut Self, opt: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
+                            if let Ok(v) = opt.value.parse::<u32>() {
+                                this.set_font_size(v, cx);
+                            }
+                            this.font_pick_open = false;
+                            cx.notify();
+                        },
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.font_pick_open = false;
+                            cx.notify();
+                        },
+                        cx,
+                    ),
+                )),
         );
 
         // --- Behavior card
         col = col.child(
-            settings_card("Behavior").child(settings_row(
-                t(&lang, "settings.ender_char"),
-                t(&lang, "settings.ender_char_desc"),
-                edit_shell(self.ender_edit.clone(), ender_focused, accent).max_w(px(72.)),
-            ))
-            .child(settings_row(
-                t(&lang, "settings.language"),
-                t(&lang, "settings.language_desc"),
-                div().flex().flex_row().items_center().gap(px(4.)).children(
-                    crate::i18n::LANGUAGES
-                        .iter()
-                        .map(|(code, label)| {
-                            let active = self.settings.language == *code;
-                            div()
-                                .id(SharedString::from(format!("lang-{}", code)))
-                                .px(px(12.))
-                                .py(px(6.))
-                                .rounded(RADIUS_SM)
-                                .text_sm()
-                                .bg(rgb(if active { accent } else { BG_TERTIARY }))
-                                .text_color(rgb(if active { 0xffffff } else { TEXT_SECONDARY }))
-                                .cursor_pointer()
-                                .hover(|style| style.text_color(rgb(TEXT_PRIMARY)))
-                                .child(label.to_string())
-                                .on_click(cx.listener({
-                                    let code = code.to_string();
-                                    move |this, _, _, cx| this.set_language(&code, cx)
-                                }))
-                        }),
-                ),
-            )),
+            settings_card("Behavior")
+                .child(settings_row(
+                    t(&lang, "settings.ender_char"),
+                    t(&lang, "settings.ender_char_desc"),
+                    Some(t(&lang, "settings.ender_help")),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(icon("Keyboard", 14, TEXT_MUTED))
+                        .child(edit_shell(self.ender_edit.clone(), ender_focused, accent).max_w(px(72.))),
+                ))
+                .child(settings_row(
+                    t(&lang, "settings.language"),
+                    t(&lang, "settings.language_desc"),
+                    Some(t(&lang, "settings.language_help")),
+                    popup_select(
+                        "lang-pick",
+                        crate::i18n::LANGUAGES
+                            .iter()
+                            .find(|(code, _)| *code == lang_code)
+                            .map(|(_, label)| label.to_string())
+                            .unwrap_or_else(|| lang_code.clone()),
+                        None,
+                        lang_options,
+                        &lang_code,
+                        self.lang_pick_open,
+                        px(150.),
+                        accent,
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.lang_pick_open = !this.lang_pick_open;
+                            cx.notify();
+                        },
+                        |this: &mut Self, opt: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.set_language(opt.value.as_ref(), cx);
+                            this.lang_pick_open = false;
+                            cx.notify();
+                        },
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            this.lang_pick_open = false;
+                            cx.notify();
+                        },
+                        cx,
+                    ),
+                )),
         );
 
         // --- Updates card
         let upd_widget: gpui::AnyElement = match &self.upd {
-            UpdateState::Idle => btn_secondary("upd-check", &t(&lang, "settings.check"))
+            UpdateState::Idle => btn_secondary_ic("upd-check", &t(&lang, "settings.check"), "RefreshCw")
                 .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx)))
                 .into_any_element(),
             UpdateState::Checking => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
                 .text_sm()
                 .text_color(rgb(TEXT_MUTED))
+                .child(icon("Loader", 13, TEXT_MUTED))
                 .child(t(&lang, "settings.checking"))
                 .into_any_element(),
             UpdateState::Available(version) => div()
@@ -2181,7 +2476,7 @@ impl TrigrApp {
                         )),
                 )
                 .child(
-                    btn_secondary("upd-install", &t(&lang, "settings.install")).on_click(
+                    btn_secondary_ic("upd-install", &t(&lang, "settings.install"), "Download").on_click(
                         cx.listener(|this, _, _, cx| this.install_update(cx)),
                     ),
                 )
@@ -2193,12 +2488,17 @@ impl TrigrApp {
                 .gap(px(6.))
                 .text_sm()
                 .text_color(rgb(SUCCESS))
-                .child("✓")
+                .child(icon("Check", 13, SUCCESS))
                 .child(t(&lang, "settings.uptodate"))
                 .into_any_element(),
             UpdateState::Downloading => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
                 .text_sm()
                 .text_color(rgb(TEXT_MUTED))
+                .child(icon("Download", 13, TEXT_MUTED))
                 .child(t(&lang, "settings.downloading"))
                 .into_any_element(),
             UpdateState::Error => div()
@@ -2207,13 +2507,10 @@ impl TrigrApp {
                 .items_center()
                 .gap(px(8.))
                 .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(DANGER))
-                        .child(t(&lang, "settings.update_error")),
+                    div().text_sm().text_color(rgb(DANGER)).child(t(&lang, "settings.update_error")),
                 )
                 .child(
-                    btn_secondary("upd-check-again", &t(&lang, "settings.check_again")).on_click(
+                    btn_secondary_ic("upd-check-again", &t(&lang, "settings.check_again"), "RefreshCw").on_click(
                         cx.listener(|this, _, _, cx| this.check_updates(cx)),
                     ),
                 )
@@ -2225,12 +2522,14 @@ impl TrigrApp {
                 .child(settings_row(
                     t(&lang, "settings.check_updates"),
                     t(&lang, "settings.check_updates_desc"),
+                    None,
                     upd_widget,
                 ))
                 .child(settings_row(
                     "Current Version".to_string(),
                     env!("CARGO_PKG_VERSION").to_string(),
-                    div().child(""),
+                    None,
+                    icon("GitBranch", 14, TEXT_MUTED),
                 )),
         );
 
@@ -2256,8 +2555,9 @@ impl TrigrApp {
         self.flash("Saved".to_string(), cx);
     }
 
-    fn step_font_size(&mut self, dir: i32, cx: &mut Context<Self>) {
-        let v = (self.settings.font_size as i32 + dir).clamp(12, 20) as u32;
+    /// Set the UI font size directly (popup-select path); clamped 12–20.
+    fn set_font_size(&mut self, v: u32, cx: &mut Context<Self>) {
+        let v = v.clamp(12, 20);
         if v != self.settings.font_size {
             self.settings.font_size = v;
             self.settings.save();
@@ -2618,18 +2918,10 @@ impl TrigrApp {
 // Small render helpers
 // ----------------------------------------------------------------------
 
-fn this_ender(app: &TrigrApp) -> String {
-    format!("'{}'", app.settings.ender_char)
-}
-
 impl Render for TrigrApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.render_frame(window, cx)
     }
-}
-
-fn field_label(text: String) -> gpui::Div {
-    div().text_xs().text_color(rgb(TEXT_MUTED)).child(text)
 }
 
 fn settings_card(title: &str) -> gpui::Div {
@@ -2656,7 +2948,7 @@ fn settings_card(title: &str) -> gpui::Div {
         )
 }
 
-fn settings_row(title: String, desc: String, control: impl IntoElement) -> gpui::Div {
+fn settings_row(title: String, desc: String, help: Option<String>, control: impl IntoElement) -> gpui::Div {
     div()
         .flex()
         .flex_row()
@@ -2673,7 +2965,10 @@ fn settings_row(title: String, desc: String, control: impl IntoElement) -> gpui:
                 .gap(px(2.))
                 .min_w(px(200.))
                 .child(div().text_sm().child(title))
-                .child(div().text_xs().text_color(rgb(TEXT_MUTED)).child(desc)),
+                .child(div().text_xs().text_color(rgb(TEXT_MUTED)).child(desc))
+                .children(help.map(|h| {
+                    div().mt(px(3.)).text_xs().text_color(rgb(TEXT_MUTED)).child(h)
+                })),
         )
         .child(control)
 }
