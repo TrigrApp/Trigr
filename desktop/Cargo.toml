@@ -26,3 +26,4 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [dev-dependencies]
+enigo = "0.2"

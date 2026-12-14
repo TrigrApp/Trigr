@@ -1,107 +1,28 @@
 //! trigr desktop app entry point (GPUI, native Rust — no webview).
 //!
-//! TEST CLIENT 0.2.0-alpha: wires the rewritten engine to the real app-data
-//! dir (same as the 0.1.x Tauri app) so expansion works live and the window
-//! proves the data migration. Editing UI lands next.
+//! v2 with the full featured UI: sidebar navigation (Triggers, Variables,
+//! Trill docs, Script Runner, Packages, Settings) wired to the rewritten
+//! engine, with settings persistence, i18n and the legacy dark/violet theme.
 
+mod app;
+mod docs;
+mod i18n;
 mod platform;
+mod settings;
 mod updater;
+mod widgets;
 
-use gpui::{
-    div, prelude::*, px, rgb, size, App, Bounds, Context, SharedString, Window, WindowBounds,
-    WindowOptions,
-};
+use gpui::{App, AppContext as _, Bounds, KeyBinding, QuitMode, WindowBounds, WindowOptions, px, size};
 use gpui_platform::application;
 use std::path::PathBuf;
+use std::sync::Arc;
 use trigr_engine::{Expander, PackageManager, TriggerManager};
 
-const BG: u32 = 0x17171c;
-const BG_ROW: u32 = 0x1f1f26;
-const FG: u32 = 0xe6e6eb;
-const MUTED: u32 = 0x9a9aa5;
-const DIM: u32 = 0x6e6e78;
-const ACCENT: u32 = 0x8b5cf6;
-
-struct Row {
-    trigger: SharedString,
-    replacement: SharedString,
-    category: SharedString,
-    on: bool,
-}
-
-pub struct TrigrApp {
-    rows: Vec<Row>,
-    n_enabled: usize,
-    n_packages: usize,
-    ender: char,
-    #[allow(dead_code)]
-    expander: std::sync::Arc<Expander>,
-}
-
-impl Render for TrigrApp {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .bg(rgb(BG))
-            .text_color(rgb(FG))
-            .p_4()
-            .gap_3()
-            .child(
-                div()
-                    .text_xl()
-                    .child(format!(
-                        "trigr v2 — {} triggers ({} enabled) · {} package(s) · ender '{}'",
-                        self.rows.len(),
-                        self.n_enabled,
-                        self.n_packages,
-                        self.ender
-                    )),
-            )
-            .child(div().text_sm().text_color(rgb(DIM)).child(
-                "Expansion is live from your existing data. Type a trigger anywhere outside this window.",
-            ))
-            .children(self.rows.iter().take(200).map(trigger_row))
-    }
-}
-
-fn trigger_row(r: &Row) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .bg(rgb(BG_ROW))
-        .child(
-            div()
-                .w(px(112.0))
-                .text_color(rgb(ACCENT))
-                .child(r.trigger.clone()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .truncate()
-                .text_color(rgb(MUTED))
-                .child(r.replacement.clone()),
-        )
-        .child(
-            div()
-                .w(px(80.0))
-                .text_xs()
-                .text_color(rgb(DIM))
-                .child(r.category.clone()),
-        )
-        .child(if r.on {
-            div().text_xs().text_color(rgb(0x7ee787)).child("on")
-        } else {
-            div().text_xs().text_color(rgb(0xff7b72)).child("off")
-        })
-}
+use app::{RunScript, TrigrApp};
+use widgets::{
+    Backspace, Copy, Cut, Delete, Down, End, Home, InsertNewline, Left, Paste, Right, SelectAll,
+    SelectLeft, SelectRight, Up,
+};
 
 /// Same location the 0.1.x Tauri app used (identifier com.rubik.trigr) —
 /// triggers, global vars, settings and installed packages carry over.
@@ -136,23 +57,40 @@ fn main() {
     // Start the global keyboard pipeline (reverse-trie matcher).
     let expander = Expander::start(manager.clone(), package_mgr.clone());
 
-    let triggers = manager.get_triggers();
-    let n_enabled = triggers.iter().filter(|t| t.enabled).count();
-    let n_packages = package_mgr.get_installed_packages().len();
-    let ender = expander.ender();
-    let rows: Vec<Row> = triggers
-        .iter()
-        .map(|t| Row {
-            trigger: t.trigger_text.clone().into(),
-            replacement: t.replacement.clone().into(),
-            category: t.category.clone().into(),
-            on: t.enabled,
-        })
-        .collect();
+    // Apply persisted settings to the live expander (ender char), like the
+    // legacy backend did on startup.
+    let app_settings = settings::AppSettings::load();
+    if let Some(c) = app_settings.ender_char.chars().last() {
+        expander.set_ender(c);
+    }
 
     application().run(move |cx: &mut App| {
+        // Text editor + runner keybindings (gpui 0.3 input.rs pattern).
+        cx.bind_keys([
+            KeyBinding::new("backspace", Backspace, None),
+            KeyBinding::new("delete", Delete, None),
+            KeyBinding::new("left", Left, None),
+            KeyBinding::new("right", Right, None),
+            KeyBinding::new("up", Up, None),
+            KeyBinding::new("down", Down, None),
+            KeyBinding::new("shift-left", SelectLeft, None),
+            KeyBinding::new("shift-right", SelectRight, None),
+            KeyBinding::new("home", Home, None),
+            KeyBinding::new("end", End, None),
+            KeyBinding::new("ctrl-a", SelectAll, None),
+            KeyBinding::new("cmd-a", SelectAll, None),
+            KeyBinding::new("ctrl-v", Paste, None),
+            KeyBinding::new("cmd-v", Paste, None),
+            KeyBinding::new("ctrl-c", Copy, None),
+            KeyBinding::new("cmd-c", Copy, None),
+            KeyBinding::new("ctrl-x", Cut, None),
+            KeyBinding::new("cmd-x", Cut, None),
+            KeyBinding::new("enter", InsertNewline, None),
+            KeyBinding::new("ctrl-enter", RunScript, None),
+            KeyBinding::new("cmd-enter", RunScript, None),
+        ]);
+
         let bounds = Bounds::centered(None, size(px(1000.0), px(700.0)), cx);
-        let rows = rows;
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -160,16 +98,19 @@ fn main() {
                 ..Default::default()
             },
             move |_, cx| {
-                cx.new(|_| TrigrApp {
-                    rows,
-                    n_enabled,
-                    n_packages,
-                    ender,
-                    expander,
+                cx.new(|cx| {
+                    TrigrApp::build(
+                        cx,
+                        manager.clone(),
+                        package_mgr.clone(),
+                        Arc::clone(&expander),
+                        app_settings.clone(),
+                    )
                 })
             },
         )
         .detach();
         cx.activate(true);
+        cx.set_quit_mode(QuitMode::LastWindowClosed);
     });
 }
