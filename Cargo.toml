@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["engine", "desktop"]
+
+[workspace.package]
+license = "MIT"
+edition = "2024"
+
+# gpui-macros 0.3.0 uses the unstable `trim_prefix` API (rust-lang#142312);
+# vendored copy with the stable `strip_prefix` equivalent.
+# Upstream fix: drop this patch when gpui publishes past 0.3.0.
+[patch.crates-io]
+gpui-macros = { path = "vendor/gpui-macros" }
+

@@ -1,0 +1,28 @@
+[package]
+name = "trigr"
+version = "0.2.0"
+edition = "2024"
+description = "trigr — native desktop text expander (GPUI)"
+license = "MIT"
+
+[[bin]]
+name = "trigr"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3"
+trigr-engine = { path = "../engine" }
+tray-icon = "0.28"
+ureq = "3"
+minisign-verify = "0.3"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
