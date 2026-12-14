@@ -8,10 +8,10 @@ use gpui::{
     actions, anchored, deferred, div, ease_out_quint, fill, hsla, percentage, point, prelude::*,
     pulsating_between, px, relative, rgb, rgba, size, svg, Anchor, Animation, AnimationExt, App,
     Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, Element, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
-    InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, Pixels, Point, ShapedLine, SharedString, SpringAnimation, SpringConfig, Style,
-    TextRun, Transformation, UTF16Selection, Window,
+    ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, FontWeight,
+    GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, SpringAnimation,
+    SpringConfig, Style, TextRun, Transformation, UTF16Selection, Window,
 };
 use std::ops::Range;
 use std::time::Duration;
@@ -48,6 +48,8 @@ pub const BG_HOVER: u32 = 0x252525;
 pub const BG_INPUT: u32 = 0x181818;
 pub const CODE_BG: u32 = 0x1f1f26; // docs code-card background
 pub const BORDER: u32 = 0x2a2a2a;
+/// forms.css `.input-field` bg — same value as BG_INPUT, named for the shells.
+pub const INPUT_BG: u32 = BG_INPUT;
 pub const TEXT_PRIMARY: u32 = 0xf5f5f5;
 pub const TEXT_SECONDARY: u32 = 0xa0a0a0;
 pub const TEXT_MUTED: u32 = 0x666666;
@@ -208,6 +210,9 @@ pub fn spinner(size_px: impl PixelSize, color: u32) -> gpui::AnimationElement<gp
 // ---------------------------------------------------------------------------
 
 pub const PAD_PAGE: Pixels = px(20.); // page scroll container padding
+pub const PAD_FORM: Pixels = px(24.); // form-panel padding (forms.css)
+pub const PAD_INPUT_X: Pixels = px(14.); // input/textarea/select-shel horizontal padding
+pub const PAD_INPUT_Y: Pixels = px(10.); // input/textarea/select-shell vertical padding
 pub const PAD_CARD_X: Pixels = px(16.); // card horizontal padding
 pub const PAD_CARD_Y: Pixels = px(12.); // card vertical padding
 pub const PAD_PANEL_X: Pixels = px(12.); // nested panel horizontal padding
@@ -216,9 +221,10 @@ pub const GAP_HEADER: Pixels = px(16.); // below the view header
 pub const GAP_SECTION: Pixels = px(14.); // major section gap (header→search→list, form footers)
 pub const GAP_BLOCK: Pixels = px(12.); // between blocks inside a view
 pub const GAP_CONTROL: Pixels = px(8.); // between controls in a row
-pub const GAP_FIELD: Pixels = px(4.); // label ↔ control ↔ helper text
+pub const GAP_FIELD: Pixels = px(6.); // label ↔ control ↔ helper text (forms.css 6px)
 pub const GAP_LIST: Pixels = px(8.); // between list cards
-pub const EDITOR_MIN_H: Pixels = px(34.); // every LineEditor shell height
+pub const EDITOR_MIN_H: Pixels = px(40.); // single-line editor shell floor
+pub const EDITOR_MIN_H_MULTI: Pixels = px(80.); // textarea floor (forms.css min-height 80px)
 
 // ---------------------------------------------------------------------------
 // Shared little builders
@@ -330,30 +336,38 @@ pub fn code_badge(text: impl Into<SharedString>, accent: u32) -> gpui::Div {
         .child(text.into())
 }
 
-/// Input shell: wraps a `LineEditor` with the legacy input look; highlight
-/// the border with the accent when the editor is focused. Every
-/// single-line and multi-line editor uses exactly this shell (same height,
-/// padding, radius, border, bg) so inputs look identical app-wide.
-/// The focus ring tweens in/out (150ms border sweep) keyed on `focused`; the
-/// caret/text itself is never animated. `key` must be unique among sibling
-/// shells so the element ids do not collide.
+/// Input shell: wraps a `LineEditor` with the exact forms.css input look —
+/// bg #181818, 1px #2a2a2a border, radius 10px, padding 10px 14px, text
+/// #f5f5f5, placeholder #666666 (in EditElement), focus border tweening to
+/// the accent (150ms). Multi-line editors render as the legacy textarea:
+/// 13px JetBrains-Mono-class font with an 80px floor. `cx` reads the editor
+/// so single vs multi stays single-sourced. `key` must be unique among
+/// sibling shells so the element ids do not collide.
 pub fn edit_shell(
+    cx: &App,
     edit: Entity<LineEditor>,
     focused: bool,
     accent: u32,
     key: impl Into<SharedString>,
 ) -> gpui::AnimationElement<gpui::Div> {
+    let multiline = edit.read(cx).multiline;
     let key: SharedString = key.into();
     let element = div()
         .flex()
         .flex_1()
         .w_full()
-        .min_h(EDITOR_MIN_H)
-        .px(px(10.))
-        .py(px(7.))
+        .min_h(if multiline {
+            EDITOR_MIN_H_MULTI
+        } else {
+            EDITOR_MIN_H
+        })
+        .px(PAD_INPUT_X)
+        .py(PAD_INPUT_Y)
         .rounded(RADIUS_MD)
-        .bg(rgb(BG_INPUT))
+        .bg(rgb(INPUT_BG))
         .border_1()
+        .text_color(rgb(TEXT_PRIMARY))
+        .when(multiline, |el| el.font_family(CODE_FONT).text_size(px(13.)))
         .child(edit);
     element.with_animation(
         ElementId::NamedInteger(SharedString::from(format!("{key}-ring")), focused as u64),
@@ -522,10 +536,14 @@ fn btn_common_with_ic(
     el
 }
 
-/// Search input: the shared editor inside an input shell with a Search icon.
-/// Same focus-ring tween as edit_shell (search is one per view, so a fixed
+/// Search input: the shared editor inside an input shell with a Search icon
+/// (same forms.css shell tokens as edit_shell; one per view, so a fixed ring
 /// key is safe).
-pub fn search_shell(edit: Entity<LineEditor>, focused: bool, accent: u32) -> gpui::AnimationElement<gpui::Div> {
+pub fn search_shell(
+    edit: Entity<LineEditor>,
+    focused: bool,
+    accent: u32,
+) -> gpui::AnimationElement<gpui::Div> {
     let base = div()
         .flex()
         .flex_row()
@@ -534,11 +552,12 @@ pub fn search_shell(edit: Entity<LineEditor>, focused: bool, accent: u32) -> gpu
         .flex_1()
         .w_full()
         .min_h(EDITOR_MIN_H)
-        .px(px(10.))
-        .py(px(7.))
+        .px(PAD_INPUT_X)
+        .py(PAD_INPUT_Y)
         .rounded(RADIUS_MD)
-        .bg(rgb(BG_INPUT))
+        .bg(rgb(INPUT_BG))
         .border_1()
+        .text_color(rgb(TEXT_PRIMARY))
         .child(icon("Search", 14, if focused { accent } else { TEXT_MUTED }))
         .flex_1()
         .child(edit);
@@ -572,7 +591,7 @@ pub fn content_scroll(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .overflow_y_scroll()
 }
 
-/// A small muted form label with a leading icon (same crate, uses i18n).
+/// A small form label (forms.css): 13px, weight 500, #a0a0a0, muted icon.
 pub fn field_label(lang: &str, key: &str, ic: &str) -> gpui::Div {
     div()
         .flex()
@@ -582,8 +601,9 @@ pub fn field_label(lang: &str, key: &str, ic: &str) -> gpui::Div {
         .child(icon(ic, 12, TEXT_MUTED))
         .child(
             div()
-                .text_xs()
-                .text_color(rgb(TEXT_MUTED))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(TEXT_SECONDARY))
                 .child(crate::i18n::t(lang, key)),
         )
 }
@@ -704,7 +724,7 @@ pub fn category_combo<V: 'static>(
         .id(SharedString::from(format!("{id}-field")))
         .flex()
         .w_full()
-        .child(edit_shell(edit, focused, accent, SharedString::from(format!("{id}-field"))))
+        .child(edit_shell(cx, edit, focused, accent, SharedString::from(format!("{id}-field"))))
         // Opening on click (the editor focuses on mouse-down inside); the
         // LineEditor child does not stop propagation, so the click bubbles.
         .on_click(cx.listener(move |this, _, window, cx| (on_open)(this, window, cx)));
@@ -717,8 +737,8 @@ pub fn category_combo<V: 'static>(
         // typed name still saves as-is.
         base_card(SharedString::from(format!("{id}-menu"))).child(
             div()
-                .px(px(10.))
-                .py(px(6.))
+                .px(px(12.))
+                .py(px(8.))
                 .text_xs()
                 .text_color(rgb(TEXT_MUTED))
                 .child(empty_hint),
@@ -734,8 +754,8 @@ pub fn category_combo<V: 'static>(
                     .flex_row()
                     .items_center()
                     .gap(px(8.))
-                    .px(px(10.))
-                    .py(px(6.))
+                    .px(px(12.))
+                    .py(px(8.))
                     .rounded(RADIUS_SM)
                     .cursor_pointer()
                     .hover(|style| style.bg(rgb(BG_HOVER)))
@@ -796,7 +816,8 @@ pub fn category_combo<V: 'static>(
 }
 
 /// The dark rounded dropdown card shell shared by the combobox suggestion
-/// rows and the "new category" hint.
+/// rows and the "new category" hint (forms.css dropdown tokens: bg #1a1a1a,
+/// border #2a2a2a, radius 10px, items padding 8px 12px, hover #252525).
 fn base_card(id: SharedString) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -808,7 +829,7 @@ fn base_card(id: SharedString) -> gpui::Stateful<gpui::Div> {
         .max_h(px(220.))
         .overflow_y_scroll()
         .rounded(RADIUS_MD)
-        .bg(rgb(0x202027))
+        .bg(rgb(BG_CARD))
         .border_1()
         .border_color(rgb(BORDER))
         .shadow_lg()
@@ -886,21 +907,24 @@ pub fn popup_select<V: 'static>(
     on_close: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
     cx: &Context<V>,
 ) -> gpui::Stateful<gpui::Div> {
+    // Select trigger = an input-field shell (forms.css): same height,
+    // padding, bg, border and radius as edit_shell, gray chevron at the
+    // right end, focus/hover border accent.
     let trigger = div()
         .id(id)
         .flex()
         .flex_row()
         .items_center()
         .gap(px(8.))
-        .px(px(10.))
-        .py(px(7.))
+        .px(PAD_INPUT_X)
+        .py(PAD_INPUT_Y)
+        .min_h(EDITOR_MIN_H)
         .min_w(min_w)
         .max_w(min_w + px(60.))
-        .rounded(RADIUS_SM)
-        .bg(rgb(BG_INPUT))
+        .rounded(RADIUS_MD)
+        .bg(rgb(INPUT_BG))
         .border_1()
         .border_color(rgb(if open { accent } else { BORDER }))
-        .text_sm()
         .text_color(rgb(TEXT_PRIMARY))
         .cursor_pointer()
         .hover(|style| style.border_color(rgb(accent)))
@@ -908,15 +932,11 @@ pub fn popup_select<V: 'static>(
             el.child(icon(
                 ic,
                 14,
-                if open { accent } else { TEXT_SECONDARY },
+                if open { accent } else { TEXT_MUTED },
             ))
         })
         .child(div().flex_1().min_w_0().truncate().child(trigger_label))
-        .child(icon(
-            "ChevronDown",
-            14,
-            if open { accent } else { TEXT_MUTED },
-        ))
+        .child(icon("ChevronDown", 14, TEXT_MUTED))
         .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
             (on_toggle)(this, ev, window, cx);
         }));
@@ -932,7 +952,7 @@ pub fn popup_select<V: 'static>(
         .max_h(px(300.))
         .overflow_y_scroll()
         .rounded(RADIUS_MD)
-        .bg(rgb(0x202027))
+        .bg(rgb(BG_CARD))
         .border_1()
         .border_color(rgb(BORDER))
         .shadow_lg();
@@ -944,8 +964,8 @@ pub fn popup_select<V: 'static>(
             .flex()
             .flex_col()
             .gap(px(1.))
-            .px(px(10.))
-            .py(px(6.))
+            .px(px(12.))
+            .py(px(8.))
             .rounded(RADIUS_SM)
             .text_sm()
             .when(selected, |el| el.bg(rgb(accent)))
@@ -1673,7 +1693,8 @@ impl Element for EditElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), hsla(0., 0., 1., 0.18))
+            // #666666 placeholder (forms.css)
+            (input.placeholder.clone(), hsla(0., 0., 0.4, 1.))
         } else {
             (content.clone(), style.color)
         };

@@ -15,8 +15,8 @@ use crate::widgets::{
     spinner, toggle, CategorySuggestion, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY,
     BG_SIDEBAR, BG_TERTIARY, BORDER, CODE_BG, CODE_FONT, DANGER, DANGER_MUTED, GAP_BLOCK,
     GAP_CONTROL, GAP_FIELD, GAP_HEADER, GAP_LIST, GAP_SECTION, LineEditor, PAD_CARD_X,
-    PAD_CARD_Y, PAD_PANEL_X, PAD_PANEL_Y, RADIUS_LG, RADIUS_MD, RADIUS_PILL, RADIUS_SM,
-    SPRING_MOVE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    PAD_CARD_Y, PAD_FORM, PAD_PANEL_X, PAD_PANEL_Y, RADIUS_LG, RADIUS_MD, RADIUS_PILL,
+    RADIUS_SM, SPRING_MOVE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use gpui::{
     actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, Animation, AnimationExt,
@@ -1157,8 +1157,7 @@ impl TrigrApp {
             .bg(rgb(BG_CARD))
             .border_1()
             .border_color(rgb(BORDER))
-            .px(PAD_CARD_X)
-            .py(PAD_CARD_Y)
+            .p(PAD_FORM)
             // header
             .child(
                 div()
@@ -1178,7 +1177,8 @@ impl TrigrApp {
                         )),
                     ),
             )
-            // fields row: trigger text + category (free input + fuzzy picks)
+            // fields row: trigger text + category (fuzzy picks) — the two
+            // columns mirror the legacy form-grid
             .child(
                 div()
                     .flex()
@@ -1193,7 +1193,7 @@ impl TrigrApp {
                             .min_w_0()
                             .gap(GAP_FIELD)
                             .child(field_label(&lang, "trigger.text", "Zap"))
-                            .child(edit_shell(form.text.clone(), text_focused, accent, "tform-text"))
+                            .child(edit_shell(cx, form.text.clone(), text_focused, accent, "tform-text"))
                             .children(field_help(&lang, "trigger.help.text")),
                     )
                     .child(
@@ -1250,7 +1250,7 @@ impl TrigrApp {
                     .gap(GAP_FIELD)
                     .mt(GAP_BLOCK)
                     .child(field_label(&lang, "trigger.replacement", "Code"))
-                    .child(edit_shell(form.replacement.clone(), repl_focused, accent, "tform-repl"))
+                    .child(edit_shell(cx, form.replacement.clone(), repl_focused, accent, "tform-repl"))
                     .children(field_help(&lang, "trigger.help.replacement")),
             )
             // per-trigger vars editor
@@ -1304,10 +1304,10 @@ impl TrigrApp {
                             .gap(px(8.))
                             .mt(px(4.))
                             .child(
-                                edit_shell(form.var_name.clone(), false, accent, "tform-vname")
+                                edit_shell(cx, form.var_name.clone(), false, accent, "tform-vname")
                                     .map_element(|el| el.max_w(px(160.))),
                             )
-                            .child(edit_shell(form.var_script.clone(), false, accent, "tform-vscript"))
+                            .child(edit_shell(cx, form.var_script.clone(), false, accent, "tform-vscript"))
                             .child(
                                 btn_secondary("var-add", "Add").on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(f) = this.trigger_form.as_mut() {
@@ -1339,6 +1339,7 @@ impl TrigrApp {
                     .flex_row()
                     .items_center()
                     .justify_between()
+                    .gap(px(8.))
                     .mt(GAP_SECTION)
                     .child(
                         div()
@@ -1358,7 +1359,15 @@ impl TrigrApp {
                                         cx.notify();
                                     }
                                 })),
-                            )
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
                             .child(
                                 div()
                                     .flex()
@@ -1608,8 +1617,7 @@ impl TrigrApp {
             .bg(rgb(BG_CARD))
             .border_1()
             .border_color(rgb(BORDER))
-            .px(PAD_CARD_X)
-            .py(PAD_CARD_Y)
+            .p(PAD_FORM)
             .child(
                 div()
                     .flex()
@@ -1627,13 +1635,25 @@ impl TrigrApp {
                         )),
                     ),
             )
+            // legacy form-grid: the name lives in one grid column, the
+            // script textarea spans the full width below it
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap(GAP_FIELD)
-                    .child(field_label(&lang, "variables.name", "Braces"))
-                    .child(edit_shell(form.name.clone(), name_focused, accent, "gform-name")),
+                    .flex_row()
+                    .gap(px(12.))
+                    .items_start()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(GAP_FIELD)
+                            .child(field_label(&lang, "variables.name", "Braces"))
+                            .child(edit_shell(cx, form.name.clone(), name_focused, accent, "gform-name")),
+                    )
+                    .child(div().flex_1()),
             )
             .child(
                 div()
@@ -1642,7 +1662,7 @@ impl TrigrApp {
                     .gap(GAP_FIELD)
                     .mt(GAP_BLOCK)
                     .child(field_label(&lang, "variables.script", "Code"))
-                    .child(edit_shell(form.script.clone(), script_focused, accent, "gform-script"))
+                    .child(edit_shell(cx, form.script.clone(), script_focused, accent, "gform-script"))
                     .children(field_help(&lang, "help.variables")),
             )
             .child(
@@ -2241,7 +2261,7 @@ impl TrigrApp {
                             .text_color(rgb(TEXT_MUTED))
                             .child(format!("{}.", i)),
                     )
-                    .child(edit_shell(edit.clone(), focused, accent, SharedString::from(format!("arg-{i}"))))
+                    .child(edit_shell(cx, edit.clone(), focused, accent, SharedString::from(format!("arg-{i}"))))
                     .child(
                         icon_btn_svg(SharedString::from(format!("arg-del-{}", i)), "X", TEXT_MUTED, false)
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2259,7 +2279,7 @@ impl TrigrApp {
         body = body.child(
             div()
                 .mb(GAP_BLOCK)
-                .child(edit_shell(self.code.clone(), code_focused, accent, "runner-code")),
+                .child(edit_shell(cx, self.code.clone(), code_focused, accent, "runner-code")),
         );
 
         // output (result text scrolls inside the card at small heights)
@@ -2289,6 +2309,8 @@ impl TrigrApp {
                                 div()
                                     .flex()
                                     .flex_row()
+                                    .flex_1()
+                                    .min_w_0()
                                     .items_center()
                                     .gap(px(6.))
                                     .text_xs()
@@ -2645,7 +2667,7 @@ impl TrigrApp {
                         .cursor_pointer()
                         .child(icon("Keyboard", 14, TEXT_MUTED))
                         .child(
-                            edit_shell(self.ender_edit.clone(), ender_focused, accent, "ender-shell")
+                            edit_shell(cx, self.ender_edit.clone(), ender_focused, accent, "ender-shell")
                                 .map_element(|el| el.max_w(px(72.))),
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -3295,8 +3317,9 @@ fn settings_row(title: String, desc: String, help: Option<String>, control: impl
             div()
                 .flex()
                 .flex_col()
+                .flex_1()
+                .min_w_0()
                 .gap(px(2.))
-                .min_w(px(200.))
                 .child(div().text_sm().child(title))
                 .child(div().text_xs().text_color(rgb(TEXT_MUTED)).child(desc))
                 .children(help.map(|h| {
