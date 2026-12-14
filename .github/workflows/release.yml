@@ -1,0 +1,104 @@
+# Release workflow: push a vX.Y.Z tag -> build, sign, publish, update feed.
+#
+# REQUIRED GitHub repo secrets (Settings -> Secrets and variables -> Actions):
+#   TAURI_SIGNING_PRIVATE_KEY          contents of the minisign secret key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD password for that key (empty ok)
+# The matching PUBLIC key is embedded in the app (desktop/src/updater.rs)
+# and in tauri.conf.json for 0.1.x.
+#
+# Steps: sync VERSION -> build -> zip -> minisign sign -> GitHub Release
+# with assets -> regenerate website/public/updates.json -> commit it back.
+#
+# The signing key never enters the repo; it is provided as a secret at build time.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Resolve version from tag
+        id: ver
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Sync VERSION to tag
+        shell: bash
+        run: python release/bump.py --set "${{ steps.ver.outputs.version }}" --allow-missing
+
+      - name: Build desktop app
+        run: cargo build --release -p trigr
+
+      - name: Package (zip)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          Compress-Archive -Force -Path "target/release/trigr.exe" `
+            -DestinationPath "target/trigr_${ver}_windows_x64.zip"
+
+      - name: Write signing key from secret
+        shell: bash
+        run: |
+          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" > trigr-private.key
+          echo "trigr-private.key" >> .git/info/exclude
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+
+      - name: Install tauri-cli (minisign signer, same as 0.1.x sigs)
+        shell: bash
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Sign artifact
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          cargo tauri signer sign -k trigr-private.key `
+            --password "$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD" `
+            "target/trigr_${ver}_windows_x64.zip"
+
+      - name: Generate updates.json and release notes
+        shell: bash
+        run: |
+          ver="${{ steps.ver.outputs.version }}"
+          python release/notes.py "$ver" > release_notes.md
+          python release/make_updates.py \
+            --version "$ver" \
+            --url "https://github.com/TrigrApp/Trigr/releases/download/v${ver}/trigr_${ver}_windows_x64.zip" \
+            --sig-file "target/trigr_${ver}_windows_x64.zip.sig" \
+            --notes-file release_notes.md \
+            --out website/public/updates.json
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/trigr_*_windows_x64.zip
+            target/trigr_*_windows_x64.zip.sig
+          body_path: release_notes.md
+          generate_release_notes: true
+
+      - name: Commit updater feed
+        shell: bash
+        run: |
+          git config user.name "trigr-release-bot"
+          git config user.email "release-bot@trigr.pancake.wtf"
+          git add website/public/updates.json VERSION
+          git commit -m "release: v${{ steps.ver.outputs.version }} — refresh updater feed"
+          git push origin HEAD:${{ github.ref_name }} HEAD:main
