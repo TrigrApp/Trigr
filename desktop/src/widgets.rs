@@ -5,13 +5,16 @@
 //! `ElementInputHandler`), extended to support multi-line content.
 
 use gpui::{
-    actions, anchored, deferred, div, fill, hsla, prelude::*, px, relative, rgb, rgba, svg, Anchor,
-    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
-    Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    ShapedLine, SharedString, Style, TextRun, UTF16Selection, Window,
+    actions, anchored, deferred, div, ease_out_quint, fill, hsla, percentage, prelude::*, px,
+    pulsating_between, relative, rgb, rgba, svg, Anchor, Animation, AnimationExt, App, Bounds,
+    ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
+    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, InspectorElementId, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
+    ShapedLine, SharedString, SpringAnimation, SpringConfig, Style, TextRun, Transformation,
+    UTF16Selection, Window,
 };
 use std::ops::Range;
+use std::time::Duration;
 
 actions!(
     line_edit,
@@ -43,6 +46,7 @@ pub const BG_TERTIARY: u32 = 0x1e1e1e;
 pub const BG_CARD: u32 = 0x1a1a1a;
 pub const BG_HOVER: u32 = 0x252525;
 pub const BG_INPUT: u32 = 0x181818;
+pub const CODE_BG: u32 = 0x1f1f26; // docs code-card background
 pub const BORDER: u32 = 0x2a2a2a;
 pub const TEXT_PRIMARY: u32 = 0xf5f5f5;
 pub const TEXT_SECONDARY: u32 = 0xa0a0a0;
@@ -53,9 +57,14 @@ pub const DANGER_MUTED: u32 = 0x3a2020; // danger @15% over BG_CARD
 pub const DANGER_MUTED_HOVER: u32 = 0x5a2727; // danger @30% over BG_CARD
 pub const DEFAULT_ACCENT: u32 = 0x8b5cf6;
 
+/// Mono font for code cards (Windows ships Consolas; legacy CSS listed
+/// JetBrains Mono/Fira Code first with a generic monospace fallback).
+pub const CODE_FONT: &str = "Consolas";
+
 pub const RADIUS_SM: Pixels = px(6.);
 pub const RADIUS_MD: Pixels = px(10.);
 pub const RADIUS_LG: Pixels = px(14.);
+pub const RADIUS_PILL: Pixels = px(12.);
 
 /// Parse `#rrggbb` (or `rrggbb`) into an rgb value, defaulting to the violet
 /// accent on bad input (e.g. a legacy theme color we can't parse).
@@ -101,6 +110,115 @@ pub fn mix_over(fg: u32, alpha: f32, bg: u32) -> u32 {
     };
     (ch(fg, 16) << 16) | (ch(fg, 8) << 8) | ch(fg, 0)
 }
+
+// ---------------------------------------------------------------------------
+// Motion — gpui 0.3 has NO CSS-style transitions (verified: src/styled.rs and
+// src/style.rs expose no `.transition(...)` / hover-transition API, and hover
+// state is not queryable at render time), so hover backgrounds snap instantly
+// and we deliberately do NOT hand-roll per-element hover fades. All other
+// motion goes through `with_animation` / `with_spring`, which automatically
+// honor `App::reduce_motion` (oneshot anims render their end state, springs
+// snap to target, no frames are scheduled). App::set_reduce_motion is wired
+// in main.rs; TODO: honor the Windows "animate controls" system setting.
+// NOTE: `with_transformation` exists only on `Svg` in this version, so Div
+// motion is opacity/layout-driven (fades), never transform slides.
+// ---------------------------------------------------------------------------
+
+/// Retargetable move spring (sidebar width): critically damped (ζ≈1.0,
+/// ωn≈22.4 rad/s → ~180ms settle), no overshoot.
+pub const SPRING_MOVE: SpringConfig = SpringConfig::new(500., 44.7, 1.);
+/// Toggle knob only — slightly underdamped (ζ≈0.6) for a small bounce.
+pub const SPRING_KNOB: SpringConfig = SpringConfig::new(320., 21.5, 1.);
+
+/// Snappy one-shot fade-in (ease-out quint): view switches, popups, banners,
+/// labels that mount fresh. Replays whenever the wrapped element remounts.
+pub fn fade_in(ms: u64) -> Animation {
+    Animation::new(Duration::from_millis(ms)).with_easing(ease_out_quint())
+}
+
+/// Rotates an svg icon to `deg` while `on` and back to 0 while not; the
+/// sweep replays on every state flip because the element id changes with the
+/// state. Used for chevrons on collapsible groups, the recents toggle and the
+/// sidebar collapse/expand arrows.
+pub fn rotating_icon(
+    name: &str,
+    size_px: impl PixelSize,
+    color: u32,
+    deg: f32,
+    on: bool,
+    id: impl Into<ElementId>,
+) -> gpui::AnimationElement<gpui::Svg> {
+    icon(name, size_px, color).with_animation(id, fade_in(160), move |svg, delta| {
+        svg.with_transformation(Transformation::rotate(percentage(
+            if on { deg } else { 0.0 } * delta,
+        )))
+    })
+}
+
+/// Staggered list-row entrance: fade-in plus a small settle from +6px above.
+/// Each row holds for `idx * 20ms` before its 150ms sweep, so a view switch
+/// reads as a cascade. Rows replay on view switches (fresh mount) but not on
+/// search re-filtering (element ids persist per position).
+pub fn enter_row(
+    row: gpui::Div,
+    idx: usize,
+    id: impl Into<ElementId>,
+) -> gpui::AnimationElement<gpui::Div> {
+    let ease = ease_out_quint();
+    let hold_ms = ((idx as u64) * 20).min(160);
+    let total = hold_ms + 150;
+    let hold = hold_ms as f32 / total as f32;
+    row.with_animation(
+        id,
+        Animation::new(Duration::from_millis(total)).with_easing(move |d| {
+            if d <= hold {
+                0.0
+            } else {
+                ease((d - hold) / (1.0 - hold))
+            }
+        }),
+        move |el, delta| {
+            el.opacity(delta).mt(px(6. * (1.0 - delta)))
+        },
+    )
+}
+
+/// Success pulse for the install/uninstall actions: a small chip whose
+/// opacity breathes (pulsating alpha) for as long as the app shows it.
+pub fn pulse(ms: u64) -> Animation {
+    Animation::new(Duration::from_millis(ms))
+        .repeat()
+        .with_easing(pulsating_between(0.35, 1.0))
+}
+
+/// Spinning loader icon (gpui svg_animation.rs rotate pattern). Loops forever;
+/// with reduced motion it renders the start frame statically.
+pub fn spinner(size_px: impl PixelSize, color: u32) -> gpui::AnimationElement<gpui::Svg> {
+    icon("Loader", size_px, color).with_animation(
+        "spinner",
+        Animation::new(Duration::from_millis(900)).repeat(),
+        |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Spacing rhythm tokens — the shared layout vocabulary for every view
+// (page padding > card padding > panel padding; gaps: header, section,
+// block, control row, label↔control, list rows)
+// ---------------------------------------------------------------------------
+
+pub const PAD_PAGE: Pixels = px(20.); // page scroll container padding
+pub const PAD_CARD_X: Pixels = px(16.); // card horizontal padding
+pub const PAD_CARD_Y: Pixels = px(12.); // card vertical padding
+pub const PAD_PANEL_X: Pixels = px(12.); // nested panel horizontal padding
+pub const PAD_PANEL_Y: Pixels = px(10.); // nested panel vertical padding
+pub const GAP_HEADER: Pixels = px(16.); // below the view header
+pub const GAP_SECTION: Pixels = px(14.); // major section gap (header→search→list, form footers)
+pub const GAP_BLOCK: Pixels = px(12.); // between blocks inside a view
+pub const GAP_CONTROL: Pixels = px(8.); // between controls in a row
+pub const GAP_FIELD: Pixels = px(4.); // label ↔ control ↔ helper text
+pub const GAP_LIST: Pixels = px(8.); // between list cards
+pub const EDITOR_MIN_H: Pixels = px(34.); // every LineEditor shell height
 
 // ---------------------------------------------------------------------------
 // Shared little builders
@@ -162,6 +280,10 @@ pub fn btn_pill_ic(
 }
 
 /// Legacy toggle switch: 38x22 pill with a sliding 16px knob (toggles.css).
+/// The knob position is spring-driven (`with_spring` keyed on the track id):
+/// state changes animate the knob between the ends with a small bounce and
+/// preserve velocity across rapid re-toggles. Newly mounted toggles start at
+/// their target (no animation on list re-render).
 pub fn toggle(id: impl Into<ElementId>, on: bool, accent: u32) -> gpui::Stateful<gpui::Div> {
     let (track, knob, border) = if on {
         (accent, on_accent(accent), accent)
@@ -173,6 +295,7 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, accent: u32) -> gpui::Stateful
         .w(px(38.))
         .h(px(22.))
         .flex()
+        .flex_shrink_0()
         .items_center()
         .rounded(px(22.))
         .border_1()
@@ -184,17 +307,22 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, accent: u32) -> gpui::Stateful
                 .w(px(16.))
                 .h(px(16.))
                 .rounded(px(16.))
-                .ml(if on { px(19.) } else { px(2.) })
-                .bg(rgb(knob)),
+                .bg(rgb(knob))
+                .with_spring("knob", SpringAnimation::new(SPRING_KNOB).to(on), |el, phase| {
+                    el.ml(phase.interpolate_clamped(px(2.), px(19.)))
+                }),
         )
 }
 
-/// Text badge ("code" chip) for trigger text / var names.
+/// Text badge ("code" chip) for trigger text / var names. Capped width with
+/// truncation so a long trigger can not push the row's action buttons out.
 pub fn code_badge(text: impl Into<SharedString>, accent: u32) -> gpui::Div {
     div()
+        .min_w_0()
+        .max_w(px(260.))
         .px(px(7.))
         .py(px(2.))
-        .rounded(RADIUS_SM)
+        .rounded(RADIUS_PILL)
         .text_sm()
         .bg(rgb(mix_over(accent, 0.15, BG_CARD)))
         .text_color(rgb(accent))
@@ -202,20 +330,38 @@ pub fn code_badge(text: impl Into<SharedString>, accent: u32) -> gpui::Div {
 }
 
 /// Input shell: wraps a `LineEditor` with the legacy input look; highlight
-/// the border with the accent when the editor is focused.
-pub fn edit_shell(edit: Entity<LineEditor>, focused: bool, accent: u32) -> gpui::Div {
-    div()
+/// the border with the accent when the editor is focused. Every
+/// single-line and multi-line editor uses exactly this shell (same height,
+/// padding, radius, border, bg) so inputs look identical app-wide.
+/// The focus ring tweens in/out (150ms border sweep) keyed on `focused`; the
+/// caret/text itself is never animated. `key` must be unique among sibling
+/// shells so the element ids do not collide.
+pub fn edit_shell(
+    edit: Entity<LineEditor>,
+    focused: bool,
+    accent: u32,
+    key: impl Into<SharedString>,
+) -> gpui::AnimationElement<gpui::Div> {
+    let key: SharedString = key.into();
+    let element = div()
         .flex()
         .flex_1()
         .w_full()
-        .min_h(px(34.))
+        .min_h(EDITOR_MIN_H)
         .px(px(10.))
         .py(px(7.))
         .rounded(RADIUS_MD)
         .bg(rgb(BG_INPUT))
         .border_1()
-        .border_color(rgb(if focused { accent } else { BORDER }))
-        .child(edit)
+        .child(edit);
+    element.with_animation(
+        ElementId::NamedInteger(SharedString::from(format!("{key}-ring")), focused as u64),
+        Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
+        move |el, delta| {
+            let t = if focused { delta } else { 1.0 - delta };
+            el.border_color(rgb(mix_over(accent, t, BORDER)))
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +412,7 @@ pub fn icon_btn_svg(
         .h(px(28.))
         .flex()
         .flex_row()
+        .flex_shrink_0()
         .items_center()
         .justify_center()
         .rounded(RADIUS_SM)
@@ -375,24 +522,275 @@ fn btn_common_with_ic(
 }
 
 /// Search input: the shared editor inside an input shell with a Search icon.
-pub fn search_shell(edit: Entity<LineEditor>, focused: bool, accent: u32) -> gpui::Div {
-    div()
+/// Same focus-ring tween as edit_shell (search is one per view, so a fixed
+/// key is safe).
+pub fn search_shell(edit: Entity<LineEditor>, focused: bool, accent: u32) -> gpui::AnimationElement<gpui::Div> {
+    let base = div()
         .flex()
         .flex_row()
         .items_center()
         .gap(px(8.))
         .flex_1()
         .w_full()
-        .min_h(px(34.))
+        .min_h(EDITOR_MIN_H)
         .px(px(10.))
         .py(px(7.))
         .rounded(RADIUS_MD)
         .bg(rgb(BG_INPUT))
         .border_1()
-        .border_color(rgb(if focused { accent } else { BORDER }))
         .child(icon("Search", 14, if focused { accent } else { TEXT_MUTED }))
         .flex_1()
-        .child(edit)
+        .child(edit);
+    base.with_animation(
+        ElementId::NamedInteger("search-ring".into(), focused as u64),
+        Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
+        move |el, delta| {
+            let t = if focused { delta } else { 1.0 - delta };
+            el.border_color(rgb(mix_over(accent, t, BORDER)))
+        },
+    )
+}
+
+/// Fixed page container: full-size flex column with page padding; NOT
+/// scrollable. Views pin their header inside this and scroll the content
+/// below through `content_scroll`, so headers/search chrome stay put while
+/// long lists scroll in the content area (minimum window 800x500 stays sane).
+pub fn page_root() -> gpui::Div {
+    div().flex().flex_col().w_full().h_full().p(PAD_PAGE)
+}
+
+/// The scrollable content area under a pinned header: flex_1 + min_h(0) so it
+/// shrinks with the window and `overflow_y_scroll` actually engages.
+pub fn content_scroll(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.))
+        .overflow_y_scroll()
+}
+
+/// A small muted form label with a leading icon (same crate, uses i18n).
+pub fn field_label(lang: &str, key: &str, ic: &str) -> gpui::Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(5.))
+        .child(icon(ic, 12, TEXT_MUTED))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(TEXT_MUTED))
+                .child(crate::i18n::t(lang, key)),
+        )
+}
+
+/// One-line muted helper text under a form control (text-xs, no extra margin —
+/// the parent field column's GAP_FIELD supplies the spacing).
+pub fn field_help(lang: &str, key: &str) -> Option<gpui::Div> {
+    Some(
+        div()
+            .text_xs()
+            .text_color(rgb(TEXT_MUTED))
+            .child(crate::i18n::t(lang, key)),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Fuzzy category matching — ported from legacy/src/utils/fuzzy.ts
+// (fuzzySearchCategories): Levenshtein similarity + startsWith / contains /
+// popularity bonuses, cutoff 0.3, limit 3. Empty query returns the top
+// categories by count.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub struct CategorySuggestion {
+    pub name: String,
+    pub count: usize,
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=a.len()).collect();
+    let mut cur: Vec<usize> = vec![0; a.len() + 1];
+    for (i, bc) in b.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, ac) in a.iter().enumerate() {
+            let cost = usize::from(bc != ac);
+            cur[j + 1] = (prev[j] + cost).min(cur[j] + 1).min(prev[j + 1] + 1);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[a.len()]
+}
+
+fn similarity(a: &str, b: &str) -> f32 {
+    let max = a.chars().count().max(b.chars().count());
+    if max == 0 {
+        return 1.0;
+    }
+    1.0 - levenshtein(a, b) as f32 / max as f32
+}
+
+pub fn fuzzy_search_categories(
+    categories: &[CategorySuggestion],
+    query: &str,
+    limit: usize,
+) -> Vec<CategorySuggestion> {
+    if query.trim().is_empty() {
+        let mut by_count: Vec<&CategorySuggestion> = categories.iter().collect();
+        by_count.sort_by(|a, b| b.count.cmp(&a.count));
+        return by_count
+            .into_iter()
+            .take(limit)
+            .cloned()
+            .collect();
+    }
+    let lower_query = query.to_lowercase();
+    let mut scored: Vec<(f32, &CategorySuggestion)> = categories
+        .iter()
+        .filter_map(|c| {
+            let lower_name = c.name.to_lowercase();
+            let score = similarity(&lower_query, &lower_name)
+                + if lower_name.starts_with(&lower_query) {
+                    0.2
+                } else {
+                    0.0
+                }
+                + if lower_name.contains(&lower_query) {
+                    0.1
+                } else {
+                    0.0
+                }
+                + c.count as f32 * 0.01;
+            (score > 0.3).then_some((score, c))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored.into_iter().take(limit).map(|(_, c)| c.clone()).collect()
+}
+
+/// Editable category combobox for the trigger form, matching the original
+/// app (legacy/src/components/TriggerForm.tsx): an input field the user types
+/// into; while open, a dropdown under the input lists fuzzy-matched existing
+/// categories with their trigger counts and a Check icon on the row equal to
+/// the current value; picking a row fills the input and closes; typing free
+/// text is allowed (new categories are created on save). The PopupSelect
+/// widget remains for plain choice dropdowns (language, font size).
+/// `edit` is the shared LineEditor for the value; `open` mirrors the app's
+/// open flag: the parent opens on focus/click (`on_open`) and typing (it
+/// observes the editor); rows close via `on_pick`; outside clicks close via
+/// `on_close`.
+#[allow(clippy::too_many_arguments)]
+pub fn category_combo<V: 'static>(
+    id: &'static str,
+    edit: Entity<LineEditor>,
+    focused: bool,
+    open: bool,
+    current: &str,
+    suggestions: Vec<CategorySuggestion>,
+    accent: u32,
+    on_open: impl Fn(&mut V, &mut Window, &mut Context<V>) + Clone + 'static,
+    on_pick: impl Fn(&mut V, &CategorySuggestion, &mut Window, &mut Context<V>) + Clone + 'static,
+    on_close: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    cx: &Context<V>,
+) -> gpui::Stateful<gpui::Div> {
+    let input = div()
+        .id(SharedString::from(format!("{id}-field")))
+        .flex()
+        .w_full()
+        .child(edit_shell(edit, focused, accent, SharedString::from(format!("{id}-field"))))
+        // Opening on click (the editor focuses on mouse-down inside); the
+        // LineEditor child does not stop propagation, so the click bubbles.
+        .on_click(cx.listener(move |this, _, window, cx| (on_open)(this, window, cx)));
+
+    let mut card = div()
+        .id(SharedString::from(format!("{id}-menu")))
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(200.))
+        .max_w(px(260.))
+        .py(px(4.))
+        .max_h(px(220.))
+        .overflow_y_scroll()
+        .rounded(RADIUS_MD)
+        .bg(rgb(0x202027))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .shadow_lg()
+        .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
+            (on_close)(this, window, cx);
+        }));
+    let current = current.trim().to_string();
+    let suggestions_is_empty = suggestions.is_empty();
+    for cat in suggestions {
+        let is_current = cat.name.trim() == current;
+        card = card.child(
+            div()
+                .id(SharedString::from(format!("{id}-cat-{}", cat.name)))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .px(px(10.))
+                .py(px(6.))
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(BG_HOVER)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(cat.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(TEXT_MUTED))
+                        .child(cat.count.to_string()),
+                )
+                .when(is_current, |el| el.child(icon("Check", 12, accent)))
+                .on_click(cx.listener({
+                    let cat = cat.clone();
+                    let on_pick = on_pick.clone();
+                    move |this, _, window, cx| (on_pick)(this, &cat, window, cx)
+                })),
+        );
+    }
+    // Open fade: the card mounts fresh whenever the combobox opens; wrap
+    // LAST so on_mouse_down_out stays registered.
+    let card = card.with_animation(
+        SharedString::from(format!("{id}-combo-fade")),
+        fade_in(130),
+        |el, delta| el.opacity(delta),
+    );
+
+    div()
+        .id(SharedString::from(format!("{id}-wrap")))
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .child(input)
+        // Legacy hides the dropdown entirely when nothing matches.
+        .when(open && !suggestions_is_empty, |el| {
+            el.child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopLeft)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(card),
+                )
+                .priority(1),
+            )
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -531,6 +929,15 @@ pub fn popup_select<V: 'static>(
     let card = card.on_mouse_down_out(cx.listener(move |this, _, window, cx| {
         (on_close)(this, window, cx);
     }));
+    // Open animation: quick fade-in each time the menu mounts. The animation
+    // wraps the element LAST so on_mouse_down_out (stateful interactivity)
+    // stays registered; it replays on every open because the card only
+    // exists while `open`.
+    let card = card.with_animation(
+        SharedString::from(format!("{id}-menu-fade")),
+        fade_in(130),
+        |el, delta| el.opacity(delta),
+    );
 
     div()
         .id(SharedString::from(format!("{id}-wrap")))
@@ -865,6 +1272,10 @@ impl LineEditor {
         cx: &mut Context<Self>,
     ) {
         self.is_selecting = true;
+        // Click-to-focus: input.rs focuses the handle on interaction; without
+        // this, editors are only reachable via the programmatic focus at form
+        // open.
+        window.focus(&self.focus_handle.clone(), cx);
         window.request_virtual_keyboard();
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
@@ -1361,6 +1772,50 @@ impl Render for LineEditor {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .child(EditElement { entity: cx.entity() })
+    }
+}
+
+#[cfg(test)]
+mod fuzzy_tests {
+    use super::*;
+
+    fn cats(pairs: &[(&str, usize)]) -> Vec<CategorySuggestion> {
+        pairs
+            .iter()
+            .map(|(name, count)| CategorySuggestion {
+                name: name.to_string(),
+                count: *count,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn levenshtein_matches_reference_values() {
+        assert_eq!(levenshtein("kitten", "sitting"), 3);
+        assert_eq!(levenshtein("work", "work"), 0);
+        assert_eq!(levenshtein("", "abc"), 3);
+    }
+
+    #[test]
+    fn empty_query_returns_top_categories_by_count() {
+        let c = cats(&[("email", 1), ("work", 5), ("fun", 3)]);
+        let out = fuzzy_search_categories(&c, "  ", 3);
+        let names: Vec<&str> = out.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["work", "fun", "email"]);
+    }
+
+    #[test]
+    fn exact_prefix_ranks_first_and_matches_case_insensitively() {
+        let c = cats(&[("email", 2), ("work", 9), ("workflow", 9)]);
+        let out = fuzzy_search_categories(&c, "WORK", 3);
+        assert_eq!(out[0].name, "work");
+        assert!(out.iter().any(|s| s.name == "workflow"));
+    }
+
+    #[test]
+    fn gibberish_is_filtered_out_by_the_score_cutoff() {
+        let c = cats(&[("work", 1), ("email", 1)]);
+        assert!(fuzzy_search_categories(&c, "zzzzzzz", 3).is_empty());
     }
 }
 

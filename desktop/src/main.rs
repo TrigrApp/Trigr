@@ -72,6 +72,14 @@ fn main() {
     application()
         .with_assets(Assets)
         .run(move |cx: &mut App| {
+            // Reduce motion: honor TRIGR_REDUCED_MOTION=1 (with_animation /
+            // with_spring render static end states and schedule no frames).
+            // TODO: read the Windows "animate controls" accessibility setting
+            // (UISettings.AnimationsEnabled) instead of the env var.
+            if std::env::var_os("TRIGR_REDUCED_MOTION").is_some() {
+                cx.set_reduce_motion(true);
+            }
+
             // Text editor + runner keybindings (gpui 0.3 input.rs pattern).
             cx.bind_keys([
                 KeyBinding::new("backspace", Backspace, None),
