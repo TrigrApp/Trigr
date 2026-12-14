@@ -8,9 +8,10 @@ mod platform;
 mod updater;
 
 use gpui::{
-    div, prelude::*, px, rgb, size, App, Application, Bounds, Context, SharedString, Window,
-    WindowBounds, WindowOptions,
+    div, prelude::*, px, rgb, size, App, Bounds, Context, SharedString, Window, WindowBounds,
+    WindowOptions,
 };
+use gpui_platform::application;
 use std::path::PathBuf;
 use trigr_engine::{Expander, PackageManager, TriggerManager};
 
@@ -77,7 +78,7 @@ fn trigger_row(r: &Row) -> impl IntoElement {
         .bg(rgb(BG_ROW))
         .child(
             div()
-                .w_28()
+                .w(px(112.0))
                 .text_color(rgb(ACCENT))
                 .child(r.trigger.clone()),
         )
@@ -90,7 +91,7 @@ fn trigger_row(r: &Row) -> impl IntoElement {
         )
         .child(
             div()
-                .w_20()
+                .w(px(80.0))
                 .text_xs()
                 .text_color(rgb(DIM))
                 .child(r.category.clone()),
@@ -149,7 +150,7 @@ fn main() {
         })
         .collect();
 
-    Application::new().run(move |cx: &mut App| {
+    application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1000.0), px(700.0)), cx);
         let rows = rows;
         cx.open_window(
@@ -158,7 +159,7 @@ fn main() {
                 window_min_size: Some(size(px(800.0), px(500.0))),
                 ..Default::default()
             },
-            |_, cx| {
+            move |_, cx| {
                 cx.new(|_| TrigrApp {
                     rows,
                     n_enabled,
@@ -168,7 +169,7 @@ fn main() {
                 })
             },
         )
-        .unwrap();
+        .detach();
         cx.activate(true);
     });
 }

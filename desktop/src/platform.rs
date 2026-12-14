@@ -34,7 +34,7 @@ pub fn enable_autostart() {
             core::ptr::null(),
             0,
             KEY_SET_VALUE,
-            0,
+            0 as *const _,
             &mut key,
             core::ptr::null_mut(),
         ) == ERROR_SUCCESS
@@ -71,7 +71,7 @@ pub fn disable_autostart() {
 pub fn acquire_single_instance() -> bool {
     let name = c"Local\\trigr-single-instance";
     let mut handle: HANDLE = core::ptr::null_mut();
-    let created = unsafe { CreateMutexA(core::ptr::null(), 0, name.as_ptr() as _) };
+    let created = unsafe { CreateMutexA(0 as *const _, 0, name.as_ptr() as _) };
     if !created.is_null() {
         handle = created;
     }

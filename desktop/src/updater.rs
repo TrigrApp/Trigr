@@ -77,15 +77,6 @@ pub fn fetch_feed(endpoint: &str) -> Result<Feed, String> {
     serde_json::from_slice(&body).map_err(|e| format!("feed parse failed: {e}"))
 }
 
-/// Extract the base64 payload line of a minisign text signature.
-/// Handles the two-line form (single sig) and accepts the classic 4-line
-/// tauri layout by taking the first line that decodes as an ed25519 sig.
-fn first_sig_line(sig_text: &str) -> Option<&str> {
-    sig_text
-        .lines()
-        .find(|l| l.len() >= 80 && l.starts_with('R'))
-}
-
 pub fn decode_pubkey() -> Result<PublicKey, String> {
     PublicKey::from_base64(PUBKEY_LINE).map_err(|e| format!("bad embedded pubkey: {e}"))
 }
@@ -93,8 +84,8 @@ pub fn decode_pubkey() -> Result<PublicKey, String> {
 /// Verify zip bytes against the minisign signature text from the feed.
 pub fn verify_signature(data: &[u8], sig_text: &str) -> Result<(), String> {
     let pk = decode_pubkey()?;
-    let line = first_sig_line(sig_text).ok_or("no signature line found")?;
-    let sig = Signature::from_base64(line).map_err(|e| format!("bad signature: {e}"))?;
+    // decode() handles both single-sig and the classic tauri 4-line layout
+    let sig = Signature::decode(sig_text).map_err(|e| format!("bad signature: {e}"))?;
     pk.verify(data, &sig, false)
         .map_err(|e| format!("signature verification FAILED: {e}"))
 }
@@ -113,7 +104,6 @@ pub fn download_verified(feed: &Feed) -> Result<(PathBuf, Vec<u8>), String> {
         .read_to_vec()
         .map_err(|e| format!("artifact read failed: {e}"))?;
     // Feed signatures are base64(text sig); decode then verify.
-    use base64::Engine as _;
     let sig_text = String::from_utf8(
         decode_b64(&entry.signature).ok_or("feed signature is not valid base64")?,
     )
@@ -152,7 +142,8 @@ pub fn apply_update(zip_bytes: &[u8]) -> Result<PathBuf, String> {
     let mut exe_bytes = None;
     for i in 0..archive.len() {
         let mut f = archive.by_index(i).map_err(|e| e.to_string())?;
-        if f.name().ends_with("trigr.exe") || f.name().ends_with("trigr") {
+        let name = f.name().map_err(|e| e.to_string())?;
+        if name.ends_with("trigr.exe") || name.ends_with("trigr") {
             let mut buf = Vec::with_capacity(f.size() as usize);
             std::io::copy(&mut f, &mut buf).map_err(|e| e.to_string())?;
             exe_bytes = Some(buf);
@@ -166,10 +157,11 @@ pub fn apply_update(zip_bytes: &[u8]) -> Result<PathBuf, String> {
     let name = current
         .file_name()
         .ok_or("exe has no file name")?
-        .to_path_buf();
+        .to_string_lossy()
+        .into_owned();
 
-    let new_tmp = dir.join(format!(".{}.new", name.to_string_lossy()));
-    let old_tmp = dir.join(format!(".{}.old", name.to_string_lossy()));
+    let new_tmp = dir.join(format!(".{}.new", name));
+    let old_tmp = dir.join(format!(".{}.old", name));
     std::fs::write(&new_tmp, &exe_bytes).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&old_tmp);
     std::fs::rename(&current, &old_tmp).map_err(|e| format!("cannot move running exe: {e}"))?;
@@ -195,13 +187,6 @@ mod tests {
     }
 
     #[test]
-    fn picks_first_signature_line() {
-        let sig = "untrusted comment: signature from trigr secret key\nRWSxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nuntrusted comment: timestamp:1\tfile:trigr.zip\nRUyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n";
-        let line = first_sig_line(sig).unwrap();
-        assert!(line.starts_with("RWS"));
-    }
-
-    #[test]
     fn feed_parses() {
         let json = r#"{"version":"0.3.0","notes":"n","platforms":{"windows-x86_64":{"url":"https://x/z.zip","signature":"AAAA"}}}"#;
         let feed: Feed = serde_json::from_str(json).unwrap();
@@ -211,7 +196,12 @@ mod tests {
 
     #[test]
     fn base64_decode_round_trip() {
+        // reference-checked against python base64.b64decode(validate=False):
         assert_eq!(decode_b64("aGVsbG8="), Some(b"hello".to_vec()));
-        assert_eq!(decode_b64("A A A A"), None);
+        assert_eq!(decode_b64("AAAA"), Some(vec![0u8, 0, 0]));
+        // whitespace is skipped inside the payload ("Zm9v" -> "foo")
+        assert_eq!(decode_b64("Z m9v"), Some(b"foo".to_vec()));
+        // unknown symbols are a hard failure (stricter than python lenient)
+        assert_eq!(decode_b64("!!!"), None);
     }
 }

@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 gpui = "0.3"
+gpui_platform = "0.3"
 trigr-engine = { path = "../engine" }
 tray-icon = "0.28"
 ureq = "3"
@@ -25,4 +26,3 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [dev-dependencies]
-tempfile = "3"
