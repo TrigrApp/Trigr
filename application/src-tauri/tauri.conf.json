@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "trigr",
+  "version": "0.1.6",
+  "identifier": "com.rubik.trigr",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "trigr",
+        "width": 1000,
+        "height": 700,
+        "resizable": true,
+        "center": true,
+        "minWidth": 800,
+        "minHeight": 500,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/64x64.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "src/packages/*/meta.json",
+      "src/packages/*/triggers.json"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM5M0Y0REZBNDQ4MTg4M0UKUldRK2lJRkUrazAveVhJdmR1SFJZRzBadXpHczQ3Y00yaWk2K0VZRE5OcC9pZW5ldFpIcG9haTMK",
+      "endpoints": [
+        "https://trigr.pancake.wtf/updates.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
