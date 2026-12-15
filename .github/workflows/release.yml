@@ -61,6 +61,8 @@ jobs:
 
       - name: Generate updates.json and release notes
         shell: bash
+        env:
+          PYTHONUTF8: "1"
         run: |
           ver="${{ steps.ver.outputs.version }}"
           python release/notes.py "$ver" > release_notes.md

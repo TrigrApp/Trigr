@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure:
+        reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("version", nargs="?", default=None,
                     help="e.g. 0.2.0 (v prefix ok); default: top Unreleased entry")
