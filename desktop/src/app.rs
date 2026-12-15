@@ -139,6 +139,9 @@ impl TrigrApp {
         );
         let ender_edit = LineEditor::entity(false, &settings.ender_char.clone(), &settings.ender_char, 1, cx);
         let code = LineEditor::entity(true, "", "", 6, cx);
+        // Script Runner's code input is the only Trill-highlighted editor;
+        // trigger-form and other fields stay plain.
+        code.update(cx, |ed, _| ed.trill_highlight = true);
         let arg_edits = vec![LineEditor::entity(false, "arg[0]", "", 1, cx)];
 
         let mut app = Self {

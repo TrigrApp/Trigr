@@ -2,11 +2,12 @@ use gpui::{
     actions, anchored, canvas, deferred, div, ease_out_quint, fill, hsla, percentage, point,
     prelude::*, pulsating_between, px, relative, rgb, rgba, svg, Anchor, Animation, AnimationExt,
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, FontWeight,
-    GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, Font, FontWeight,
+    GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, SpringAnimation,
     SpringConfig, Style, TextRun, Transformation, UTF16Selection, Window,
 };
+use crate::docs::{trill_spans, CODE_TEXT};
 use std::ops::Range;
 use std::time::Duration;
 
@@ -910,6 +911,11 @@ pub struct LineEditor {
     content: SharedString,
     placeholder: SharedString,
     pub multiline: bool,
+    /// Live Trill syntax coloring at shape/paint time via
+    /// `crate::docs::trill_spans`. Default off so plain text fields keep
+    /// today's single-run shaping untouched; enable only on code-facing
+    /// editors (Script Runner code input).
+    pub trill_highlight: bool,
     min_lines: usize,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -934,6 +940,7 @@ impl LineEditor {
                 content: content.to_string().into(),
                 placeholder: placeholder.into(),
                 multiline,
+                trill_highlight: false,
                 min_lines,
                 selected_range: 0..0,
                 selection_reversed: false,
@@ -1482,6 +1489,55 @@ pub fn split_lines(content: &str) -> Vec<(usize, &str)> {
     out
 }
 
+/// Compose byte-contiguous TextRuns for one Trill line from
+/// `crate::docs::trill_spans` (used for live editor highlighting).
+///
+/// trill_spans is gap-free, already color-merged and char-aligned, so the
+/// gap fill / same-color merge below is belt-and-braces: it guarantees every
+/// byte of `text` is covered by exactly one run and `shape_line` never sees a
+/// zero-length or out-of-order run (the plain path emits a single
+/// total-length run — compare `EditElement::prepaint`).
+pub(crate) fn compose_trill_runs(text: &str, font: Font) -> Vec<TextRun> {
+    let make = |len: usize, color: Hsla| TextRun {
+        len,
+        font: font.clone(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let base: Hsla = rgb(CODE_TEXT).into();
+    let mut runs: Vec<TextRun> = Vec::with_capacity(4);
+    let mut pos = 0usize;
+    for span in trill_spans(text) {
+        if span.len == 0 || span.start < pos {
+            continue;
+        }
+        if span.start > pos {
+            runs.push(make(span.start - pos, base));
+        }
+        let color: Hsla = rgb(span.color).into();
+        if let Some(last) = runs.last_mut()
+            && last.color == color
+        {
+            last.len += span.len;
+        } else {
+            runs.push(make(span.len, color));
+        }
+        pos = span.start + span.len;
+    }
+    let tail = text.len().saturating_sub(pos);
+    if tail > 0 {
+        runs.push(make(tail, base));
+    }
+    if runs.is_empty() {
+        // empty trailing line keeps a single zero-length run, same shape as
+        // the plain (unhighlighted) path
+        runs.push(make(0, base));
+    }
+    runs
+}
+
 fn line_count(content: &str) -> usize {
     if content.is_empty() {
         1
@@ -1558,19 +1614,27 @@ impl Element for EditElement {
             .collect();
 
         let mut shaped = Vec::with_capacity(lines.len());
+        // Live Trill colors only for flagged editors showing real content
+        // (the placeholder must keep its muted single-run color); every other
+        // editor takes the branch below unchanged.
+        let trill = input.trill_highlight && !content.is_empty();
         for (_, text) in &lines {
-            let run = TextRun {
-                len: text.len(),
-                font: style.font(),
-                color: text_color,
-                background_color: None,
-                underline: None,
-                strikethrough: None,
+            let runs: Vec<TextRun> = if trill {
+                compose_trill_runs(text, style.font())
+            } else {
+                vec![TextRun {
+                    len: text.len(),
+                    font: style.font(),
+                    color: text_color,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }]
             };
             shaped.push(window.text_system().shape_line(
                 text.clone(),
                 font_size,
-                &[run],
+                &runs,
                 None,
             ));
         }
@@ -1793,5 +1857,54 @@ mod tests {
         assert_eq!(lighten(0x000000), 0x404040);
         assert_eq!(lighten(0xffffff), 0xffffff);
         assert!(lighten(0x8b5cf6) > 0x8b5cf6);
+    }
+}
+
+#[cfg(test)]
+mod trill_runs_tests {
+    use super::*;
+    use gpui::font;
+
+    #[test]
+    fn compose_trill_runs_tiles_line_and_colors_tokens() {
+        let f = font("Consolas");
+
+        // empty line stays a single zero-length run, matching the plain path
+        let runs = compose_trill_runs("", f.clone());
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].len, 0);
+
+        // every byte covered exactly once, no zero-length runs
+        let line = "let x = 42 // note";
+        let runs = compose_trill_runs(line, f.clone());
+        let mut covered = 0usize;
+        for r in &runs {
+            assert!(r.len > 0);
+            covered += r.len;
+        }
+        assert_eq!(covered, line.len());
+
+        // sequence: let | " x " | = | " " | 42 | " " | // note — the tokenizer
+        // already merges adjacent same-color spans; composer keeps them
+        let expect: Vec<Hsla> = [
+            crate::docs::CODE_KEYWORD,
+            crate::docs::CODE_TEXT,
+            crate::docs::CODE_PUNCT,
+            crate::docs::CODE_TEXT,
+            crate::docs::CODE_NUMBER,
+            crate::docs::CODE_TEXT,
+            crate::docs::CODE_COMMENT,
+        ]
+        .iter()
+        .map(|&c| Hsla::from(rgb(c)))
+        .collect();
+        let colors: Vec<Hsla> = runs.iter().map(|r| r.color).collect();
+        assert_eq!(colors, expect);
+
+        // builtin-only line collapses to one violet run
+        let runs = compose_trill_runs("lower", f);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].len, 5);
+        assert_eq!(runs[0].color, Hsla::from(rgb(crate::docs::CODE_KEYWORD)));
     }
 }
