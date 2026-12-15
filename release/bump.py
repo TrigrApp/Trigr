@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the app version in sync from the single repo-root VERSION file.
-
-Usage:
-  python release/bump.py --set 0.3.0   # write VERSION, then sync everywhere
-  python release/bump.py               # re-sync everywhere from VERSION
-  python release/bump.py --check       # verify every location matches VERSION (exit 1 on drift)
-  python release/bump.py --check --allow-missing   # desktop/ not created yet is OK
-
-Synced locations (the 0.1.x release checklist, now automated):
-  engine/Cargo.toml        version = "..."
-  desktop/Cargo.toml       version = "..."  (skipped with --allow-missing)
-  website/package.json     "version": "..."
-"""
+"""Keep the app version in sync from the single repo-root VERSION file."""
 from __future__ import annotations
 
 import argparse

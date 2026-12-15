@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Generate the updater feed (updates.json) for a built + signed artifact.
-
-Emits the same schema the 0.1.x Tauri updater used, so the endpoint
-(https://trigr.pancake.wtf/updates.json) stays compatible across the rewrite.
-
-Usage:
-  python release/make_updates.py \
-      --version 0.2.0 \
-      --url "https://github.com/TrigrApp/Trigr/releases/download/v0.2.0/trigr_0.2.0_windows_x64.zip" \
-      --sig-file target/.../trigr_0.2.0_windows_x64.zip.sig \
-      --notes-file release/notes-0.2.0.txt \
-      --out website/public/updates.json
-"""
 from __future__ import annotations
 
 import argparse

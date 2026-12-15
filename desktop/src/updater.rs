@@ -1,10 +1,3 @@
-//! In-app updater (0.2+).
-//!
-//! Polls the same `updates.json` feed endpoint and verifies signatures with
-//! the same minisign public key as the 0.1.x Tauri updater, so the rollout is
-//! transparent to the website. Distribution format changes from an NSIS
-//! installer to a portable zip containing `trigr.exe`.
-
 use std::cmp::Ordering;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -12,9 +5,7 @@ use std::path::PathBuf;
 use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
 
-/// Public key of the trigr release keypair (base64 body line of the
-/// minisign public key shown in tauri.conf.json for 0.1.x). Public data.
-const PUBKEY_LINE: &str = "RWQ+iIFE+k0/yXIvduHRYG0ZuzGs47cM2ii6+EYDNNp/ienetZHpoai3";
+const PUBKEY_LINE: &str = "RWTZM9gOSyeou78AGcdelpo+x8skGKjLBRtvVpxRCw4g2vcZJZpfMi8r";
 
 pub const UPDATER_ENDPOINT: &str = "https://trigr.pancake.wtf/updates.json";
 
@@ -32,13 +23,10 @@ pub struct PlatformEntry {
     pub signature: String,
 }
 
-/// True when `candidate` is newer than `current` (plain x.y.z compare).
 pub fn is_newer(candidate: &str, current: &str) -> bool {
     semver_cmp(candidate, current) == Ordering::Greater
 }
 
-/// x.y.z comparison; tolerates a leading "v" and pre-release suffixes sort
-/// before their release ("0.3.0-rc1" < "0.3.0").
 fn semver_cmp(a: &str, b: &str) -> Ordering {
     fn parts(v: &str) -> [u64; 3] {
         let core = v.trim().trim_start_matches('v').split(['-', '+']).next().unwrap_or("");
@@ -55,7 +43,6 @@ fn semver_cmp(a: &str, b: &str) -> Ordering {
             other => return other,
         }
     }
-    // equal core: a pre-release tag sorts LOWER than plain release
     let pre_a = a.contains(['-', '+']);
     let pre_b = b.contains(['-', '+']);
     match (pre_a, pre_b) {
@@ -65,7 +52,6 @@ fn semver_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// Fetch + parse the feed. Fails soft: caller treats any error as "no update".
 pub fn fetch_feed(endpoint: &str) -> Result<Feed, String> {
     let mut res = ureq::get(endpoint)
         .call()
@@ -81,16 +67,13 @@ pub fn decode_pubkey() -> Result<PublicKey, String> {
     PublicKey::from_base64(PUBKEY_LINE).map_err(|e| format!("bad embedded pubkey: {e}"))
 }
 
-/// Verify zip bytes against the minisign signature text from the feed.
 pub fn verify_signature(data: &[u8], sig_text: &str) -> Result<(), String> {
     let pk = decode_pubkey()?;
-    // decode() handles both single-sig and the classic tauri 4-line layout
     let sig = Signature::decode(sig_text).map_err(|e| format!("bad signature: {e}"))?;
     pk.verify(data, &sig, false)
         .map_err(|e| format!("signature verification FAILED: {e}"))
 }
 
-/// Pull the zip artifact named in the feed's windows entry and verify it.
 pub fn download_verified(feed: &Feed) -> Result<(PathBuf, Vec<u8>), String> {
     let entry = feed
         .platforms
@@ -103,7 +86,6 @@ pub fn download_verified(feed: &Feed) -> Result<(PathBuf, Vec<u8>), String> {
         .body_mut()
         .read_to_vec()
         .map_err(|e| format!("artifact read failed: {e}"))?;
-    // Feed signatures are base64(text sig); decode then verify.
     let sig_text = String::from_utf8(
         decode_b64(&entry.signature).ok_or("feed signature is not valid base64")?,
     )
@@ -113,7 +95,6 @@ pub fn download_verified(feed: &Feed) -> Result<(PathBuf, Vec<u8>), String> {
 }
 
 fn decode_b64(s: &str) -> Option<Vec<u8>> {
-    // tiny std-only base64 decoder to avoid a dependency
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     fn val(c: u8) -> Option<u32> {
         TABLE.iter().position(|t| *t == c).map(|p| p as u32)
@@ -133,9 +114,6 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Extract `trigr.exe` from the verified zip bytes and atomically replace the
-/// running binary: current -> `<name>.old`, new -> current path. Caller then
-/// restarts. Returns the new exe path.
 pub fn apply_update(zip_bytes: &[u8]) -> Result<PathBuf, String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes))
         .map_err(|e| format!("not a valid zip: {e}"))?;
@@ -196,12 +174,9 @@ mod tests {
 
     #[test]
     fn base64_decode_round_trip() {
-        // reference-checked against python base64.b64decode(validate=False):
         assert_eq!(decode_b64("aGVsbG8="), Some(b"hello".to_vec()));
         assert_eq!(decode_b64("AAAA"), Some(vec![0u8, 0, 0]));
-        // whitespace is skipped inside the payload ("Zm9v" -> "foo")
         assert_eq!(decode_b64("Z m9v"), Some(b"foo".to_vec()));
-        // unknown symbols are a hard failure (stricter than python lenient)
         assert_eq!(decode_b64("!!!"), None);
     }
 }

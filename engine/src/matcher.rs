@@ -1,20 +1,8 @@
-//! Reverse-trie trigger matcher.
-//!
-//! The 0.1.x engine scanned every enabled trigger on every keystroke
-//! (`ends_with` over a freshly cloned `Vec<Trigger>`) — O(N * L) per key with
-//! a heap allocation per key. We instead key triggers in a trie over their
-//! *reversed* text and walk backwards from the newest typed char, so a
-//! keystroke costs O(longest matched suffix) with zero allocation, and the
-//! trie is only rebuilt when the trigger set actually changes.
-
 use std::collections::HashMap;
 
 #[derive(Debug, Default)]
 struct Node {
     children: HashMap<char, usize>,
-    /// Lowest trigger index whose reversed text terminates at this node, if any.
-    /// (Parity with 0.1.x: when two triggers have the same text, the earlier
-    /// one in the enabled list wins.)
     hit: Option<u32>,
 }
 
@@ -23,9 +11,6 @@ pub struct Matcher {
     nodes: Vec<Node>,
 }
 
-/// One entry per trigger that participates in plain (non-args) matching.
-/// `id` indexes into the caller's snapshot; kept opaque here so the matcher
-/// never touches trigger internals.
 pub type TriggerIdx = u32;
 
 impl Matcher {
@@ -35,8 +20,6 @@ impl Matcher {
         }
     }
 
-    /// Rebuild the whole trie from a trigger snapshot. Cost is O(total chars
-    /// of all trigger texts) and only runs when the set changes.
     pub fn build(texts: impl IntoIterator<Item = (TriggerIdx, String)>) -> Self {
         let mut m = Matcher::new();
         for (idx, text) in texts {
@@ -66,19 +49,16 @@ impl Matcher {
         node.hit = Some(node.hit.map_or(idx, |prev| prev.min(idx)));
     }
 
-    /// Longest trigger whose text is a suffix of `buf`. Returns its index.
-    /// Walk cost is bounded by the length of the match itself.
     pub fn find_suffix(&self, buf: &str) -> Option<TriggerIdx> {
         let mut cur = 0usize;
         let mut found = None;
         for (byte, _) in buf.char_indices().rev() {
             let c = buf[byte..].chars().next().unwrap();
             let Some(next) = self.nodes[cur].children.get(&c) else {
-                break; // dead end — keep whatever match we already found
+                break;
             };
             cur = *next;
             if let Some(hit) = self.nodes[cur].hit {
-                // deeper = longer suffix; overwrite so the longest wins
                 found = Some(hit);
             }
         }
@@ -110,7 +90,6 @@ mod tests {
     #[test]
     fn triggers_with_common_prefix() {
         let m = build(&[";d", ";date"]);
-        // both are suffixes; longest wins
         assert_eq!(m.find_suffix("x;date"), Some(1));
         assert_eq!(m.find_suffix("x;d"), Some(0));
     }
@@ -131,7 +110,6 @@ mod tests {
     #[test]
     fn interior_substring_is_not_a_match() {
         let m = build(&["email"]);
-        // "email" only fires when the buffer ENDS with it
         assert_eq!(m.find_suffix("emailing"), None);
         assert!(m.find_suffix("email").is_some());
     }

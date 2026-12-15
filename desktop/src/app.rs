@@ -1,8 +1,3 @@
-//! The trigr desktop UI — sidebar navigation + views, wired to trigr-engine.
-//! Ported from the legacy Tauri React frontend (`legacy/src/**`) at design
-//! parity: same layout (sidebar ~220px + content), same palette (variables.css,
-//! violet #8b5cf6 accent), same i18n strings.
-
 use crate::docs::{DOC_SECTIONS, QUICK_EXAMPLES};
 use crate::i18n::t;
 use crate::settings::AppSettings;
@@ -34,18 +29,11 @@ actions!(runner, [RunScript]);
 
 const SIDEBAR_W: f32 = 220.0;
 const SIDEBAR_W_COLLAPSED: f32 = 64.0;
-/// Factory-default ender character (AppSettings::default) — restoring it is
-/// what clearing the ender field does.
 const DEFAULT_ENDER: &str = "!";
-/// Collapsed-rail geometry shared by the header logo and the icon-only nav
-/// items so their horizontal centers match by construction: both live in the
-/// same [RAIL_MX margin + RAIL_ITEM_W box] and center their content, so the
-/// logo x-center == icon x-center without eyeballing.
 const RAIL_MX: f32 = 8.0;
-const RAIL_ITEM_W: f32 = SIDEBAR_W_COLLAPSED - 2.0 * RAIL_MX; // 48
+const RAIL_ITEM_W: f32 = SIDEBAR_W_COLLAPSED - 2.0 * RAIL_MX;
 const RAIL_ICON_W: f32 = 16.0;
 
-/// Preset theme colors (legacy uses a blossom picker; we offer swatches).
 const SWATCHES: [u32; 10] = [
     0x8b5cf6, 0xa78bfa, 0x6366f1, 0x3b82f6, 0x06b6d4, 0x10b981, 0x22c55e, 0xf59e0b, 0xf97316,
     0xef4444,
@@ -66,7 +54,6 @@ enum UpdateState {
     Idle,
     Checking,
     UpToDate,
-    /// Newer feed version found (not Clone — the updater feeds own it).
     Available(String),
     Downloading,
     Error,
@@ -108,8 +95,6 @@ pub struct TrigrApp {
     gvars: Vec<GlobalVar>,
     packages: Vec<Package>,
     installed: Vec<String>,
-    /// One-shot install/uninstall feedback chip: (package id, installed?,
-    /// when). Cleared ~1.4s after the action.
     pkg_flash: Option<(String, bool, Instant)>,
     collapsed_cats: HashSet<String>,
     search: Entity<LineEditor>,
@@ -117,28 +102,19 @@ pub struct TrigrApp {
     trigger_form: Option<TriggerFormState>,
     gvar_form: Option<GVarFormState>,
     detail: Option<Package>,
-    // script runner
     code: Entity<LineEditor>,
     arg_edits: Vec<Entity<LineEditor>>,
     run_out: Option<Result<String, String>>,
     recents: Vec<String>,
     recents_open: bool,
-    // updater
     upd: UpdateState,
     upd_checked: bool,
-    /// Bumped on every `flash()` so the Saved banner replays its fade-in.
     flash_seq: usize,
     flash: Option<Flash>,
-    // explanations & popup controls
     show_help: bool,
     cat_pick_open: bool,
     lang_pick_open: bool,
     font_pick_open: bool,
-    /// Per-dropdown window-space anchors (widgets::AnchorTracker): inset-zero
-    /// canvas probes inside each control record the element's real bounds on
-    /// every paint, so select menus attach to the trigger element and flip
-    /// above near the window bottom. One per dropdown; bounds go stale only
-    /// between paints, which are always followed by a fresh capture.
     font_pick_anchor: AnchorTracker,
     lang_pick_anchor: AnchorTracker,
     cat_combo_anchor: AnchorTracker,
@@ -203,16 +179,12 @@ impl TrigrApp {
         };
         app.reload_data();
 
-        // live search filtering + ender-char commit (typed chars -> !/other)
         cx.observe(&app.search, |_, _, cx| cx.notify()).detach();
         cx.observe(&app.ender_edit, |this, e, cx| this.on_ender_change(&e, cx))
             .detach();
         app
     }
 
-    // ------------------------------------------------------------------
-    // Data plumbing
-    // ------------------------------------------------------------------
 
     fn reload_data(&mut self) {
         self.triggers = self.manager.get_triggers();
@@ -221,8 +193,6 @@ impl TrigrApp {
         self.installed = self.package_mgr.get_installed_packages();
     }
 
-    /// Call after ANY trigger/var/package mutation: rebuilds the keystroke
-    /// matcher and re-renders (legacy: same refresh contract).
     fn after_mutation(&mut self, cx: &mut Context<Self>) {
         self.expander.refresh();
         self.reload_data();
@@ -240,7 +210,6 @@ impl TrigrApp {
         if view != View::PackageDetail {
             self.detail = None;
         }
-        // legacy search state is view-local; reset the shared box on switch
         self.search.update(cx, |e, cx| {
             e.set_text("");
             cx.notify();
@@ -268,14 +237,10 @@ impl TrigrApp {
         self.installed.iter().any(|i| i == id)
     }
 
-    // ------------------------------------------------------------------
-    // Render root
-    // ------------------------------------------------------------------
 
     pub fn render_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(px(self.settings.font_size as f32));
 
-        // Sidebar auto-checks for updates on start (legacy behavior).
         if !self.upd_checked {
             self.upd_checked = true;
             self.check_updates(cx);
@@ -294,9 +259,6 @@ impl TrigrApp {
             .child(content)
     }
 
-    // ------------------------------------------------------------------
-    // Sidebar
-    // ------------------------------------------------------------------
 
     fn nav_item(
         &self,
@@ -316,9 +278,6 @@ impl TrigrApp {
         };
         let collapsed = self.collapsed;
 
-        // When collapsed the item stretches the icon-only column and centers
-        // the icon (px 16 == (collapsed column - icon) / 2); labels/badges are
-        // dropped and a tiny dot carries the badge count.
         let mut item = div()
             .id(id)
             .flex()
@@ -343,8 +302,6 @@ impl TrigrApp {
                 item = item.child(div().w(px(5.)).h(px(5.)).rounded_full().bg(rgb(accent)));
             }
         } else {
-            // Expanded: label + optional count badge. These mount fresh on
-            // expand, so each gets the sidebar content fade-in.
             item = item.child(
                 div()
                     .flex_1()
@@ -404,9 +361,6 @@ impl TrigrApp {
         let nav_pkgs = self.nav_item(cx, "nav-pkgs", "Package", t(&lang, "sidebar.packages"), self.view == View::Packages || self.view == View::PackageDetail, None, View::Packages);
         let nav_settings = self.nav_item(cx, "nav-settings", "Settings", t(&lang, "sidebar.settings"), self.view == View::Settings, None, View::Settings);
 
-        // Update banner (legacy sidebar footer). A variant index keys the
-        // element id so the banner remounts (and replays its fade) on each
-        // state change instead of only on first appearance.
         let update_banner = match &self.upd {
             UpdateState::Available(_) => Some((1u64, "ArrowUpFromLine", "Update Available", accent)),
             UpdateState::Downloading => Some((2u64, "Loader", "Downloading...", TEXT_MUTED)),
@@ -414,10 +368,6 @@ impl TrigrApp {
             _ => None,
         };
 
-        // header: expanded = logo + wordmark + collapse button; collapsed =
-        // ONLY the centered logo mark (icon-only mode, no wordmark). The
-        // collapsed logo reuses the exact nav-item rail (mx RAIL_MX, box
-        // RAIL_ITEM_W, content centered) so both x-centers coincide.
         let header = if collapsed {
             div()
                 .flex()
@@ -449,14 +399,11 @@ impl TrigrApp {
                         .items_center()
                         .gap(px(8.))
                         .child(
-                            // Brand logo (full-color SVG via img; rasterizes
-                            // through the asset source's embedded logo.svg).
                             img("logo.svg")
                                 .size(px(22.))
                                 .flex_shrink_0(),
                         )
                         .child(
-                            // Mounts fresh on expand → replays the fade-in.
                             div()
                                 .text_base()
                                 .with_animation("brand-lbl", fade_in(150), |el, delta| {
@@ -491,10 +438,6 @@ impl TrigrApp {
                 )
         };
 
-        // Sidebar root: the width tween is a retargetable critically-damped
-        // spring (with_spring keeps position+velocity, so toggling
-        // mid-animation is smooth and never overshoots); collapsing/expanding
-        // while it settles just re-targets.
         div()
             .flex()
             .flex_col()
@@ -506,8 +449,6 @@ impl TrigrApp {
             })
             .child(header)
             .child(
-                // nav column: px(8) instead of per-item margins so items
-                // stretch with the spring-driven width.
                 div()
                     .flex()
                     .flex_col()
@@ -554,8 +495,6 @@ impl TrigrApp {
                 })
                 .when(!collapsed, |el| el.child(div().truncate().child(label.to_string())))
                 .on_click(cx.listener(|this, _, _, cx| this.on_update_banner_clicked(cx)));
-            // Slide-in on appear/state change: interactivity first, animation
-            // wrapper last (keeps on_click registered).
             footer = footer.child(
                 banner.with_animation(
                     ElementId::NamedInteger("updbnr".into(), ix),
@@ -606,7 +545,6 @@ impl TrigrApp {
                 );
         }
         if collapsed {
-            // Centered collapse-toggle icon (icon-only footer), fading in.
             footer = footer.child(
                 div()
                     .id("sidebar-expand")
@@ -620,8 +558,6 @@ impl TrigrApp {
                     .text_sm()
                     .cursor_pointer()
                     .hover(|style| style.bg(rgb(BG_TERTIARY)))
-                    // ChevronLeft flipped 180° reads as the expand arrow; the
-                    // rotation replays on every collapse (fresh mount).
                     .child(rotating_icon(
                         "ChevronLeft",
                         14,
@@ -640,9 +576,6 @@ impl TrigrApp {
         footer
     }
 
-    // ------------------------------------------------------------------
-    // Content dispatch + shared bits
-    // ------------------------------------------------------------------
 
     fn render_content(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let inner = match self.view {
@@ -659,9 +592,6 @@ impl TrigrApp {
             .h_full()
             .min_w_0()
             .overflow_hidden()
-            // View-switch content fade: the wrapper's element id is keyed on
-            // the active view, so every switch remounts it and replays the
-            // 130ms fade-in (also covers first launch).
             .child(
                 div()
                     .flex()
@@ -724,8 +654,6 @@ impl TrigrApp {
                 )
             })
     }
-    /// The Info toggle placed next to view headers — reveals the per-view
-    /// "how this works" panel (`help_box`).
     fn help_toggle(&self, lang: &str, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
         div()
             .id("help-toggle")
@@ -756,7 +684,6 @@ impl TrigrApp {
             }))
     }
 
-    /// The "how this works" panel for the current view (None when collapsed).
     fn help_box(&self, lang: &str, key: &str) -> Option<gpui::AnimationElement<gpui::Div>> {
         if !self.show_help {
             return None;
@@ -782,7 +709,6 @@ impl TrigrApp {
                         .text_color(rgb(TEXT_SECONDARY))
                         .child(t(lang, key)),
                 )
-                // Slide-in: the panel mounts fresh whenever it is revealed.
                 .with_animation("help-slide", fade_in(160), |el, delta| {
                     el.opacity(delta).mt(px(-3. * (1.0 - delta)))
                 }),
@@ -832,9 +758,6 @@ impl TrigrApp {
             .py(PAD_CARD_Y)
     }
 
-    // ------------------------------------------------------------------
-    // Triggers view
-    // ------------------------------------------------------------------
 
     fn filtered_triggers(&self, cx: &Context<Self>) -> Vec<Trigger> {
         let q = self.search.read(cx).text().trim().to_lowercase();
@@ -862,7 +785,6 @@ impl TrigrApp {
             cx.listener(|this, _, window, cx| this.open_trigger_form(None, window, cx)),
         );
 
-        // Pinned header; everything below scrolls with the window height.
         let head = div()
             .flex()
             .flex_col()
@@ -884,12 +806,10 @@ impl TrigrApp {
 
         let mut body = div().flex().flex_col();
 
-        // form panel
         if self.trigger_form.is_some() {
             body = body.child(self.render_trigger_form(window, cx));
         }
 
-        // search bar
         let search_focused = self.search.read(cx).is_focused(window);
         body = body.child(
             div()
@@ -906,7 +826,6 @@ impl TrigrApp {
         } else if filtered.is_empty() {
             body = body.child(self.empty_state("Search", "No matches".into(), "Try a different search term".into()));
         } else {
-            // grouped by category (sorted), uncategorized last (plain list)
             let mut categories: Vec<String> = Vec::new();
             for t in &filtered {
                 if !t.category.is_empty() && !categories.contains(&t.category) {
@@ -934,7 +853,6 @@ impl TrigrApp {
                         .text_color(rgb(TEXT_SECONDARY))
                         .cursor_pointer()
                         .hover(|style| style.text_color(rgb(TEXT_PRIMARY)))
-                        // Chevron sweeps 90deg as the group opens/closes.
                         .child(rotating_icon(
                             "ChevronRight",
                             14,
@@ -1012,7 +930,6 @@ impl TrigrApp {
             .card_base()
             .opacity(if t.enabled { 1.0 } else { 0.45 })
             .mb(GAP_LIST)
-            // Hover lift: the card border picks up an accent tint.
             .hover(move |style| style.border_color(rgb(mix_over(accent, 0.35, BORDER))))
             .child(
                 div()
@@ -1029,7 +946,6 @@ impl TrigrApp {
                             .child(code_badge(t.trigger_text.clone(), accent))
                             .children(args_badge),
                     )
-                    // spacer
                     .child(div().flex_1())
                     .child(toggle(SharedString::from(format!("tg-{}", id)), t.enabled, accent).on_click(
                         cx.listener({
@@ -1069,13 +985,9 @@ impl TrigrApp {
                             .child(t.replacement.clone()),
                     ),
             );
-        // Staggered entrance (fades in + settles up); replays on view switch.
         enter_row(card, idx, ElementId::NamedInteger("trow".into(), idx as u64))
     }
 
-    // ------------------------------------------------------------------
-    // Trigger form
-    // ------------------------------------------------------------------
 
     fn open_trigger_form(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let tr = id.as_ref().and_then(|id| self.triggers.iter().find(|t| &t.id == id));
@@ -1105,8 +1017,6 @@ impl TrigrApp {
             var_script,
             preview: None,
         });
-        // Re-render on category typing so the combobox suggestions track the
-        // input live.
         cx.observe(&category_ed, |_, _, cx| cx.notify()).detach();
         cx.notify();
         let fh = trigger_text.read(cx).handle();
@@ -1130,8 +1040,6 @@ impl TrigrApp {
         let cat_focused = form.category.read(cx).is_focused(window);
         let repl_focused = form.replacement.read(cx).is_focused(window);
 
-        // existing categories as combobox suggestions (name + trigger count),
-        // fuzzy-filtered against what the user typed
         let cat_selected = form.category.read(cx).text().trim().to_string();
         let cat_suggestions: Vec<CategorySuggestion> = {
             let mut counts: HashMap<String, usize> = HashMap::new();
@@ -1164,7 +1072,6 @@ impl TrigrApp {
             .border_1()
             .border_color(rgb(BORDER))
             .p(PAD_FORM)
-            // header
             .child(
                 div()
                     .flex()
@@ -1183,10 +1090,6 @@ impl TrigrApp {
                         )),
                     ),
             )
-            // trigger text — full width, like the replacement block. (The
-            // legacy form-grid paired text + category two-across; the
-            // combobox now gets a full-width row of its own so the editor and
-            // its suggestion dropdown span the panel. Both fields kept.)
             .child(
                 div()
                     .flex()
@@ -1196,10 +1099,6 @@ impl TrigrApp {
                     .child(edit_shell(cx, form.text.clone(), text_focused, accent, "tform-text"))
                     .children(field_help(&lang, "trigger.help.text")),
             )
-            // category combobox — full width row: the editor spans the panel
-            // and the fuzzy suggestion dropdown opens directly under the
-            // typed text, as wide as the editor (EditTriggerForm legacy put
-            // this in a half column; full width matches the textarea row).
             .child(
                 div()
                     .flex()
@@ -1207,9 +1106,6 @@ impl TrigrApp {
                     .gap(GAP_FIELD)
                     .mt(GAP_BLOCK)
                     .child(field_label(&lang, "trigger.category", "Hash"))
-                    // Editable combobox (original app): type a category,
-                    // fuzzy suggestions with counts under the input,
-                    // Check on the current value, new names on save.
                     .child(category_combo(
                         "cat-pick",
                         form.category.clone(),
@@ -1244,7 +1140,6 @@ impl TrigrApp {
                         cx,
                     )),
             )
-            // replacement
             .child(
                 div()
                     .flex()
@@ -1255,7 +1150,6 @@ impl TrigrApp {
                     .child(edit_shell(cx, form.replacement.clone(), repl_focused, accent, "tform-repl"))
                     .children(field_help(&lang, "trigger.help.replacement")),
             )
-            // per-trigger vars editor
             .child(
                 div()
                     .flex()
@@ -1334,7 +1228,6 @@ impl TrigrApp {
                             ),
                     ),
             )
-            // footer: args toggle + buttons
             .child(
                 div()
                     .flex()
@@ -1419,7 +1312,6 @@ impl TrigrApp {
                     ),
             );
 
-        // mounts fresh each time the form opens → replays the fade-in
         let mut out = div().flex().flex_col().child(
             panel.with_animation("form-fade", fade_in(160), |el, delta| el.opacity(delta)),
         );
@@ -1460,12 +1352,7 @@ impl TrigrApp {
         out.into_any_element()
     }
 
-    /// A small muted form label with an icon — shared widget (widgets.rs).
-    /// (kept as a thin alias so view code reads consistently)
 
-    // ------------------------------------------------------------------
-    // Global vars view
-    // ------------------------------------------------------------------
 
     fn view_global_vars(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let lang = self.settings.language.clone();
@@ -1637,8 +1524,6 @@ impl TrigrApp {
                         )),
                     ),
             )
-            // legacy form-grid: the name lives in one grid column, the
-            // script textarea spans the full width below it
             .child(
                 div()
                     .flex()
@@ -1721,9 +1606,6 @@ impl TrigrApp {
         out.into_any_element()
     }
 
-    // ------------------------------------------------------------------
-    // Packages view
-    // ------------------------------------------------------------------
 
     fn view_packages(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let lang = self.settings.language.clone();
@@ -1741,9 +1623,6 @@ impl TrigrApp {
                 .collect()
         };
 
-        // Reset any trigger-filter text typed while on this view? The shared
-        // search box is cleared when switching to packages on first open via
-        // the nav click handler below (legacy uses a view-local search).
 
         let body = div().flex().flex_col().child(self.view_header(
             t(&lang, "packages.title"),
@@ -1871,7 +1750,6 @@ impl TrigrApp {
                                             .into_any_element()
                                     },
                                 )
-                                // One-shot success feedback next to the pill.
                                 .children(self.pkg_flash_chip(&pid))
                         )
         ;
@@ -1990,9 +1868,6 @@ impl TrigrApp {
         .into_any_element()
     }
 
-    // ------------------------------------------------------------------
-    // Script language docs view
-    // ------------------------------------------------------------------
 
     fn view_script_lang(&self, _window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let lang = self.settings.language.clone();
@@ -2063,10 +1938,6 @@ impl TrigrApp {
                                 .text_color(rgb(TEXT_MUTED))
                                 .child(c.tip.to_string()),
                         )
-                        // The code block renders every source line as its own
-                        // div (gpui text does not break on \n), monospace and
-                        // no-wrap: long lines scroll horizontally inside the
-                        // card instead of wrapping.
                         .child(
                             div()
                                 .id(code_id)
@@ -2110,9 +1981,6 @@ impl TrigrApp {
         )
     }
 
-    // ------------------------------------------------------------------
-    // Script runner view
-    // ------------------------------------------------------------------
 
     fn view_runner(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let accent = self.accent;
@@ -2154,7 +2022,6 @@ impl TrigrApp {
 
         let mut body = div().flex().flex_col();
 
-        // quick examples (one-line description under each pill: demand #3)
         body = body.child(
             div()
                 .flex()
@@ -2206,7 +2073,6 @@ impl TrigrApp {
                 })),
         );
 
-        // args panel
         let n_args = self
             .arg_edits
             .iter()
@@ -2277,14 +2143,12 @@ impl TrigrApp {
         }
         body = body.child(args_panel);
 
-        // code editor (same shell as every other LineEditor)
         body = body.child(
             div()
                 .mb(GAP_BLOCK)
                 .child(edit_shell(cx, self.code.clone(), code_focused, accent, "runner-code")),
         );
 
-        // output (result text scrolls inside the card at small heights)
         if let Some(out) = &self.run_out {
             let (label, body_text, color) = match out {
                 Ok(v) => ("Output", v.clone(), TEXT_PRIMARY),
@@ -2368,7 +2232,6 @@ impl TrigrApp {
             );
         }
 
-        // recent scripts
         if !self.recents.is_empty() {
             let mut recent = div().flex().flex_col().child(
                 div()
@@ -2484,7 +2347,6 @@ impl TrigrApp {
             .filter(|a| !a.trim().is_empty())
             .collect();
         let result = script::evaluate_with_args(&source, &HashMap::new(), &args);
-        // keep recents (legacy keeps the 20 most recent)
         self.recents.retain(|s| s != &source);
         self.recents.insert(0, source);
         self.recents.truncate(20);
@@ -2492,9 +2354,6 @@ impl TrigrApp {
         cx.notify();
     }
 
-    // ------------------------------------------------------------------
-    // Settings view
-    // ------------------------------------------------------------------
 
     fn view_settings(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let lang = self.settings.language.clone();
@@ -2524,8 +2383,6 @@ impl TrigrApp {
                         .mb(GAP_LIST)
                         .child(icon("Check", 13, SUCCESS))
                         .child(f.msg.clone())
-                        // Keyed on the flash sequence so repeat "Saved"
-                        // flashes replay the fade-in.
                         .with_animation(
                             ElementId::NamedInteger("flash-fade".into(), self.flash_seq as u64),
                             fade_in(150),
@@ -2537,7 +2394,6 @@ impl TrigrApp {
 
         let mut body = div().flex().flex_col();
 
-        // --- Appearance card
         let mut swatches = div().flex().flex_row().items_center().gap(px(6.)).flex_wrap();
         for c in SWATCHES {
             let is_current = self.accent == c;
@@ -2556,7 +2412,6 @@ impl TrigrApp {
                     .hover(|style| style.border_color(rgb(TEXT_PRIMARY)))
                     .when(is_current, |el| el.child(icon("Check", 13, on_accent(c))))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_theme_color(c, cx)))
-                    // Selection ring tweens between BORDER and TEXT_PRIMARY.
                     .with_animation(
                         ElementId::NamedInteger(
                             SharedString::from(format!("swring-{:06x}", c)),
@@ -2571,7 +2426,6 @@ impl TrigrApp {
             );
         }
 
-        // font-size dropdown options (12..20)
         let font_size = self.settings.font_size;
         let font_options = (12..=20u32)
             .map(|v| SelectOption {
@@ -2582,7 +2436,6 @@ impl TrigrApp {
             })
             .collect::<Vec<_>>();
 
-        // language dropdown options
         let lang_code = self.settings.language.clone();
         let lang_options: Vec<SelectOption> = crate::i18n::LANGUAGES
             .iter()
@@ -2642,16 +2495,12 @@ impl TrigrApp {
                 )),
         );
 
-        // --- Behavior card
         body = body.child(
             settings_card("Behavior")
                 .child(settings_row(
                     t(&lang, "settings.ender_char"),
                     t(&lang, "settings.ender_char_desc"),
                     Some(t(&lang, "settings.ender_help")),
-                    // Click anywhere in the control to focus the editor: the
-                    // one-line editor band inside the 34px shell is narrow,
-                    // so focusing no longer depends on hitting the text.
                     div()
                         .id("ender-ctl")
                         .flex()
@@ -2705,7 +2554,6 @@ impl TrigrApp {
                 )),
         );
 
-        // --- Updates card
         let upd_widget: gpui::AnyElement = match &self.upd {
             UpdateState::Idle => btn_secondary_ic("upd-check", &t(&lang, "settings.check"), "RefreshCw")
                 .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx)))
@@ -2798,9 +2646,6 @@ impl TrigrApp {
             .child(content_scroll("scroll-settings").child(body))
     }
 
-    // ------------------------------------------------------------------
-    // Settings mutations
-    // ------------------------------------------------------------------
 
     fn set_theme_color(&mut self, c: u32, cx: &mut Context<Self>) {
         self.accent = c;
@@ -2809,7 +2654,6 @@ impl TrigrApp {
         self.flash("Saved".to_string(), cx);
     }
 
-    /// Set the UI font size directly (popup-select path); clamped 12–20.
     fn set_font_size(&mut self, v: u32, cx: &mut Context<Self>) {
         let v = v.clamp(12, 20);
         if v != self.settings.font_size {
@@ -2823,7 +2667,6 @@ impl TrigrApp {
         if self.settings.language != code {
             self.settings.language = code.to_string();
             self.settings.save();
-            // update placeholders that carry language-specific strings
             let placeholder = t(code, "triggers.search");
             self.search.update(cx, |e, cx| {
                 e.set_placeholder(&placeholder);
@@ -2833,12 +2676,6 @@ impl TrigrApp {
         }
     }
 
-    /// Ender-char commit, driven by the editor observer on EVERY change:
-    /// the last typed character wins immediately (live via
-    /// `expander.set_ender`), the field is normalized back to exactly one
-    /// character after paste/multi-char input, and clearing the field
-    /// (backspace) restores the default '!'. settings.json is rewritten on
-    /// every actual change so a restart shows the saved char.
     fn on_ender_change(
         &mut self,
         entity: &Entity<LineEditor>,
@@ -2849,14 +2686,12 @@ impl TrigrApp {
         if self.settings.ender_char != target {
             self.settings.ender_char = target.clone();
             self.settings.save();
-            // Live: the keystroke matcher picks up the new ender at once.
             if let Some(ch) = target.chars().next() {
                 self.expander.set_ender(ch);
             }
             self.flash("Saved".to_string(), cx);
         }
         if text != target {
-            // Normalize the field (multi-char paste or empty field).
             entity.update(cx, |e, cx| {
                 e.set_text(&target);
                 cx.notify();
@@ -2864,9 +2699,6 @@ impl TrigrApp {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Trigger / var mutations (engine wiring)
-    // ------------------------------------------------------------------
 
     fn toggle_trigger(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(t) = self.triggers.iter().find(|t| t.id == id) {
@@ -2981,9 +2813,6 @@ impl TrigrApp {
         cx.notify();
     }
 
-    // ------------------------------------------------------------------
-    // Packages mutations (engine wiring)
-    // ------------------------------------------------------------------
 
     fn install_package(&mut self, id: &str, cx: &mut Context<Self>) {
         self.package_mgr.install_package(id.to_string()).ok();
@@ -3006,7 +2835,6 @@ impl TrigrApp {
         self.clear_pkg_flash_soon(cx);
     }
 
-    /// Hides the install/uninstall feedback chip shortly after the action.
     fn clear_pkg_flash_soon(&self, cx: &Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -3021,8 +2849,6 @@ impl TrigrApp {
         .detach();
     }
 
-    /// The pulsing check chip shown next to a package action while
-    /// `pkg_flash` is live for that package.
     fn pkg_flash_chip(&self, pid: &str) -> Option<gpui::AnyElement> {
         let (flash_pid, installed, at) = self.pkg_flash.as_ref()?;
         if flash_pid != pid || at.elapsed() >= Duration::from_millis(1400) {
@@ -3049,9 +2875,6 @@ impl TrigrApp {
         )
     }
 
-    // ------------------------------------------------------------------
-    // Export / import
-    // ------------------------------------------------------------------
 
     fn export_data(&mut self, cx: &mut Context<Self>) {
         let home = std::env::var_os("USERPROFILE")
@@ -3160,9 +2983,6 @@ impl TrigrApp {
         ))
     }
 
-    // ------------------------------------------------------------------
-    // Updater
-    // ------------------------------------------------------------------
 
     fn on_update_banner_clicked(&mut self, cx: &mut Context<Self>) {
         match self.upd {
@@ -3224,12 +3044,7 @@ impl TrigrApp {
     }
 }
 
-// ----------------------------------------------------------------------
-// Small render helpers
-// ----------------------------------------------------------------------
 
-/// The ender value an editor state commits to: the LAST typed character, or
-/// the factory default when the field was cleared (backspace restores '!').
 fn ender_target(text: &str, default: &str) -> String {
     text.chars()
         .last()

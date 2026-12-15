@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Extract a version's section from CHANGELOG.md for GitHub Release notes.
-
-Usage: python release/notes.py 0.2.0   (prints the section body)
-"""
 from __future__ import annotations
 
 import argparse

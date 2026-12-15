@@ -1,7 +1,3 @@
-//! i18n — strings loaded at compile time from the legacy app's translation
-//! files (`legacy/src/i18n/en.json` + `fr.json`, copied verbatim into
-//! `desktop/src/i18n/`) so every label matches the legacy frontend exactly.
-
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -33,7 +29,6 @@ fn parse(json: &str) -> HashMap<&'static str, String> {
                 .map(|obj| {
                     obj.iter()
                         .filter_map(|(k, v)| {
-                            // 'static keys come from include_str! constants
                             let key: &'static str = Box::leak(k.clone().into_boxed_str());
                             v.as_str().map(|s| (key, s.to_string()))
                         })
@@ -44,8 +39,6 @@ fn parse(json: &str) -> HashMap<&'static str, String> {
         .unwrap_or_default()
 }
 
-/// Translate `key` for `lang`, same fallback rule as the legacy `t()`:
-/// lang map -> en map -> the key itself. Supports `{param}` substitution.
 pub fn t(lang: &str, key: &str) -> String {
     let loc = locales();
     let raw = if lang == "fr" {

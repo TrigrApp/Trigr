@@ -1,7 +1,3 @@
-//! App settings — ported from the legacy Tauri app (`legacy/src-tauri/src/lib.rs`
-//! `AppSettings`). Same JSON shape, same file (settings.json in the app-data
-//! dir via `engine::settings::get_settings_path()`), same defaults.
-
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
@@ -29,8 +25,6 @@ pub fn settings_path() -> Option<PathBuf> {
 }
 
 impl AppSettings {
-    /// Load from disk, falling back to defaults on any failure (same
-    /// fail-soft behavior as the legacy app).
     pub fn load() -> Self {
         match settings_path() {
             Some(path) => match fs::read_to_string(path) {

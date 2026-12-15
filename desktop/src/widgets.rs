@@ -1,9 +1,3 @@
-//! Reusable UI widgets + theme palette.
-//!
-//! `LineEditor` is adapted from the gpui 0.3 `input.rs` example (the correct
-//! 0.3 text-input pattern: a custom `Element` painting shaped lines with an
-//! `ElementInputHandler`), extended to support multi-line content.
-
 use gpui::{
     actions, anchored, canvas, deferred, div, ease_out_quint, fill, hsla, percentage, point,
     prelude::*, pulsating_between, px, relative, rgb, rgba, svg, Anchor, Animation, AnimationExt,
@@ -37,30 +31,24 @@ actions!(
     ]
 );
 
-// ---------------------------------------------------------------------------
-// Palette — legacy/src/styles/variables.css
-// ---------------------------------------------------------------------------
 pub const BG_PRIMARY: u32 = 0x0d0d0d;
 pub const BG_SIDEBAR: u32 = 0x151515;
 pub const BG_TERTIARY: u32 = 0x1e1e1e;
 pub const BG_CARD: u32 = 0x1a1a1a;
 pub const BG_HOVER: u32 = 0x252525;
 pub const BG_INPUT: u32 = 0x181818;
-pub const CODE_BG: u32 = 0x1f1f26; // docs code-card background
+pub const CODE_BG: u32 = 0x1f1f26;
 pub const BORDER: u32 = 0x2a2a2a;
-/// forms.css `.input-field` bg — same value as BG_INPUT, named for the shells.
 pub const INPUT_BG: u32 = BG_INPUT;
 pub const TEXT_PRIMARY: u32 = 0xf5f5f5;
 pub const TEXT_SECONDARY: u32 = 0xa0a0a0;
 pub const TEXT_MUTED: u32 = 0x666666;
 pub const SUCCESS: u32 = 0x22c55e;
 pub const DANGER: u32 = 0xef4444;
-pub const DANGER_MUTED: u32 = 0x3a2020; // danger @15% over BG_CARD
-pub const DANGER_MUTED_HOVER: u32 = 0x5a2727; // danger @30% over BG_CARD
+pub const DANGER_MUTED: u32 = 0x3a2020;
+pub const DANGER_MUTED_HOVER: u32 = 0x5a2727;
 pub const DEFAULT_ACCENT: u32 = 0x8b5cf6;
 
-/// Mono font for code cards (Windows ships Consolas; legacy CSS listed
-/// JetBrains Mono/Fira Code first with a generic monospace fallback).
 pub const CODE_FONT: &str = "Consolas";
 
 pub const RADIUS_SM: Pixels = px(6.);
@@ -68,8 +56,6 @@ pub const RADIUS_MD: Pixels = px(10.);
 pub const RADIUS_LG: Pixels = px(14.);
 pub const RADIUS_PILL: Pixels = px(12.);
 
-/// Parse `#rrggbb` (or `rrggbb`) into an rgb value, defaulting to the violet
-/// accent on bad input (e.g. a legacy theme color we can't parse).
 pub fn parse_hex_color(hex: &str) -> u32 {
     let h = hex.trim().trim_start_matches('#');
     (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()))
@@ -78,12 +64,6 @@ pub fn parse_hex_color(hex: &str) -> u32 {
         .unwrap_or(DEFAULT_ACCENT)
 }
 
-/// WCAG readable foreground for TEXT/ICONS sitting on an accent-colored fill.
-///
-/// Computes the relative luminance of `accent` (linearized sRGB:
-/// L = 0.2126·R + 0.7152·G + 0.0722·B) and returns white below the ~0.4
-/// threshold, near-black (0x17171c) above — so light accents (amber, green)
-/// carry dark ink and dark ones (violet, indigo) carry white.
 pub fn on_accent(accent: u32) -> u32 {
     let lin = | ch: u32 | {
         let c = (ch & 0xff) as f32 / 255.0;
@@ -93,7 +73,6 @@ pub fn on_accent(accent: u32) -> u32 {
     if lum < 0.4 { 0xffffff } else { 0x17171c }
 }
 
-/// Mix a color 25% toward white (legacy `--accent-hover` behavior).
 pub fn lighten(c: u32) -> u32 {
     let mix = |ch: u32| {
         let v = (ch & 0xff) as f32 / 255.0;
@@ -103,7 +82,6 @@ pub fn lighten(c: u32) -> u32 {
     (mix((c >> 16) & 0xff) << 16) | (mix((c >> 8) & 0xff) << 8) | mix(c & 0xff)
 }
 
-/// Solid blend of `fg` at `alpha` over `bg` (for accent-muted chips).
 pub fn mix_over(fg: u32, alpha: f32, bg: u32) -> u32 {
     let ch = |c: u32, sh: u32| {
         let f = ((c >> sh) & 0xff) as f32;
@@ -113,35 +91,14 @@ pub fn mix_over(fg: u32, alpha: f32, bg: u32) -> u32 {
     (ch(fg, 16) << 16) | (ch(fg, 8) << 8) | ch(fg, 0)
 }
 
-// ---------------------------------------------------------------------------
-// Motion — gpui 0.3 has NO CSS-style transitions (verified: src/styled.rs and
-// src/style.rs expose no `.transition(...)` / hover-transition API, and hover
-// state is not queryable at render time), so hover backgrounds snap instantly
-// and we deliberately do NOT hand-roll per-element hover fades. All other
-// motion goes through `with_animation` / `with_spring`, which automatically
-// honor `App::reduce_motion` (oneshot anims render their end state, springs
-// snap to target, no frames are scheduled). App::set_reduce_motion is wired
-// in main.rs; TODO: honor the Windows "animate controls" system setting.
-// NOTE: `with_transformation` exists only on `Svg` in this version, so Div
-// motion is opacity/layout-driven (fades), never transform slides.
-// ---------------------------------------------------------------------------
 
-/// Retargetable move spring (sidebar width): critically damped (ζ≈1.0,
-/// ωn≈22.4 rad/s → ~180ms settle), no overshoot.
 pub const SPRING_MOVE: SpringConfig = SpringConfig::new(500., 44.7, 1.);
-/// Toggle knob only — slightly underdamped (ζ≈0.6) for a small bounce.
 pub const SPRING_KNOB: SpringConfig = SpringConfig::new(320., 21.5, 1.);
 
-/// Snappy one-shot fade-in (ease-out quint): view switches, popups, banners,
-/// labels that mount fresh. Replays whenever the wrapped element remounts.
 pub fn fade_in(ms: u64) -> Animation {
     Animation::new(Duration::from_millis(ms)).with_easing(ease_out_quint())
 }
 
-/// Rotates an svg icon to `deg` while `on` and back to 0 while not; the
-/// sweep replays on every state flip because the element id changes with the
-/// state. Used for chevrons on collapsible groups, the recents toggle and the
-/// sidebar collapse/expand arrows.
 pub fn rotating_icon(
     name: &str,
     size_px: impl PixelSize,
@@ -157,10 +114,6 @@ pub fn rotating_icon(
     })
 }
 
-/// Staggered list-row entrance: fade-in plus a small settle from +6px above.
-/// Each row holds for `idx * 20ms` before its 150ms sweep, so a view switch
-/// reads as a cascade. Rows replay on view switches (fresh mount) but not on
-/// search re-filtering (element ids persist per position).
 pub fn enter_row(
     row: gpui::Div,
     idx: usize,
@@ -185,16 +138,12 @@ pub fn enter_row(
     )
 }
 
-/// Success pulse for the install/uninstall actions: a small chip whose
-/// opacity breathes (pulsating alpha) for as long as the app shows it.
 pub fn pulse(ms: u64) -> Animation {
     Animation::new(Duration::from_millis(ms))
         .repeat()
         .with_easing(pulsating_between(0.35, 1.0))
 }
 
-/// Spinning loader icon (gpui svg_animation.rs rotate pattern). Loops forever;
-/// with reduced motion it renders the start frame statically.
 pub fn spinner(size_px: impl PixelSize, color: u32) -> gpui::AnimationElement<gpui::Svg> {
     icon("Loader", size_px, color).with_animation(
         "spinner",
@@ -203,32 +152,24 @@ pub fn spinner(size_px: impl PixelSize, color: u32) -> gpui::AnimationElement<gp
     )
 }
 
-// ---------------------------------------------------------------------------
-// Spacing rhythm tokens — the shared layout vocabulary for every view
-// (page padding > card padding > panel padding; gaps: header, section,
-// block, control row, label↔control, list rows)
-// ---------------------------------------------------------------------------
 
-pub const PAD_PAGE: Pixels = px(20.); // page scroll container padding
-pub const PAD_FORM: Pixels = px(24.); // form-panel padding (forms.css)
-pub const PAD_INPUT_X: Pixels = px(14.); // input/textarea/select-shel horizontal padding
-pub const PAD_INPUT_Y: Pixels = px(10.); // input/textarea/select-shell vertical padding
-pub const PAD_CARD_X: Pixels = px(16.); // card horizontal padding
-pub const PAD_CARD_Y: Pixels = px(12.); // card vertical padding
-pub const PAD_PANEL_X: Pixels = px(12.); // nested panel horizontal padding
-pub const PAD_PANEL_Y: Pixels = px(10.); // nested panel vertical padding
-pub const GAP_HEADER: Pixels = px(16.); // below the view header
-pub const GAP_SECTION: Pixels = px(14.); // major section gap (header→search→list, form footers)
-pub const GAP_BLOCK: Pixels = px(12.); // between blocks inside a view
-pub const GAP_CONTROL: Pixels = px(8.); // between controls in a row
-pub const GAP_FIELD: Pixels = px(6.); // label ↔ control ↔ helper text (forms.css 6px)
-pub const GAP_LIST: Pixels = px(8.); // between list cards
-pub const EDITOR_MIN_H: Pixels = px(40.); // single-line editor shell floor
-pub const EDITOR_MIN_H_MULTI: Pixels = px(80.); // textarea floor (forms.css min-height 80px)
+pub const PAD_PAGE: Pixels = px(20.);
+pub const PAD_FORM: Pixels = px(24.);
+pub const PAD_INPUT_X: Pixels = px(14.);
+pub const PAD_INPUT_Y: Pixels = px(10.);
+pub const PAD_CARD_X: Pixels = px(16.);
+pub const PAD_CARD_Y: Pixels = px(12.);
+pub const PAD_PANEL_X: Pixels = px(12.);
+pub const PAD_PANEL_Y: Pixels = px(10.);
+pub const GAP_HEADER: Pixels = px(16.);
+pub const GAP_SECTION: Pixels = px(14.);
+pub const GAP_BLOCK: Pixels = px(12.);
+pub const GAP_CONTROL: Pixels = px(8.);
+pub const GAP_FIELD: Pixels = px(6.);
+pub const GAP_LIST: Pixels = px(8.);
+pub const EDITOR_MIN_H: Pixels = px(40.);
+pub const EDITOR_MIN_H_MULTI: Pixels = px(80.);
 
-// ---------------------------------------------------------------------------
-// Shared little builders
-// ---------------------------------------------------------------------------
 
 pub struct BtnColors {
     pub bg: u32,
@@ -254,7 +195,6 @@ fn btn_common(
         .child(label.into())
 }
 
-/// Pill button with a leading lucide icon (e.g. Download / Trash on packages).
 pub fn btn_pill_ic(
     id: impl Into<ElementId>,
     label: &str,
@@ -285,11 +225,6 @@ pub fn btn_pill_ic(
         .child(label.to_string())
 }
 
-/// Legacy toggle switch: 38x22 pill with a sliding 16px knob (toggles.css).
-/// The knob position is spring-driven (`with_spring` keyed on the track id):
-/// state changes animate the knob between the ends with a small bounce and
-/// preserve velocity across rapid re-toggles. Newly mounted toggles start at
-/// their target (no animation on list re-render).
 pub fn toggle(id: impl Into<ElementId>, on: bool, accent: u32) -> gpui::Stateful<gpui::Div> {
     let (track, knob, border) = if on {
         (accent, on_accent(accent), accent)
@@ -320,8 +255,6 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, accent: u32) -> gpui::Stateful
         )
 }
 
-/// Text badge ("code" chip) for trigger text / var names. Capped width with
-/// truncation so a long trigger can not push the row's action buttons out.
 pub fn code_badge(text: impl Into<SharedString>, accent: u32) -> gpui::Div {
     div()
         .min_w_0()
@@ -336,13 +269,6 @@ pub fn code_badge(text: impl Into<SharedString>, accent: u32) -> gpui::Div {
         .child(text.into())
 }
 
-/// Input shell: wraps a `LineEditor` with the exact forms.css input look —
-/// bg #181818, 1px #2a2a2a border, radius 10px, padding 10px 14px, text
-/// #f5f5f5, placeholder #666666 (in EditElement), focus border tweening to
-/// the accent (150ms). Multi-line editors render as the legacy textarea:
-/// 13px JetBrains-Mono-class font with an 80px floor. `cx` reads the editor
-/// so single vs multi stays single-sourced. `key` must be unique among
-/// sibling shells so the element ids do not collide.
 pub fn edit_shell(
     cx: &App,
     edit: Entity<LineEditor>,
@@ -379,11 +305,7 @@ pub fn edit_shell(
     )
 }
 
-// ---------------------------------------------------------------------------
-// Icons (embedded lucide SVGs via the asset source)
-// ---------------------------------------------------------------------------
 
-/// Accepts float or integer size literals for icons (`14` vs `14.`).
 pub trait PixelSize {
     fn to_f32_px(self) -> f32;
 }
@@ -403,9 +325,6 @@ impl PixelSize for u32 {
     }
 }
 
-/// Tintable monochrome SVG. `name` is the lucide icon file stem, e.g. "Zap".
-/// gpui rasterizes the stroke SVG to an alpha mask and fills it with the
-/// text color, so pass the desired tint as `color`.
 pub fn icon(name: &str, size_px: impl PixelSize, color: u32) -> gpui::Svg {
     svg()
         .path(SharedString::from(format!("icons/{name}.svg")))
@@ -413,7 +332,6 @@ pub fn icon(name: &str, size_px: impl PixelSize, color: u32) -> gpui::Svg {
         .text_color(rgb(color))
 }
 
-/// Small square svg icon button (Edit2 / Trash / X rows).
 pub fn icon_btn_svg(
     id: impl Into<ElementId>,
     name: &str,
@@ -468,7 +386,6 @@ pub fn btn_ghost(id: impl Into<ElementId>, label: &str) -> gpui::Stateful<gpui::
         .child(label.to_string())
 }
 
-/// Button with a leading icon + label. `fg` is computed for the accent bg.
 pub fn btn_primary_ic(
     id: impl Into<ElementId>,
     label: &str,
@@ -536,9 +453,6 @@ fn btn_common_with_ic(
     el
 }
 
-/// Search input: the shared editor inside an input shell with a Search icon
-/// (same forms.css shell tokens as edit_shell; one per view, so a fixed ring
-/// key is safe).
 pub fn search_shell(
     edit: Entity<LineEditor>,
     focused: bool,
@@ -571,16 +485,10 @@ pub fn search_shell(
     )
 }
 
-/// Fixed page container: full-size flex column with page padding; NOT
-/// scrollable. Views pin their header inside this and scroll the content
-/// below through `content_scroll`, so headers/search chrome stay put while
-/// long lists scroll in the content area (minimum window 800x500 stays sane).
 pub fn page_root() -> gpui::Div {
     div().flex().flex_col().w_full().h_full().p(PAD_PAGE)
 }
 
-/// The scrollable content area under a pinned header: flex_1 + min_h(0) so it
-/// shrinks with the window and `overflow_y_scroll` actually engages.
 pub fn content_scroll(id: &'static str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -591,7 +499,6 @@ pub fn content_scroll(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .overflow_y_scroll()
 }
 
-/// A small form label (forms.css): 13px, weight 500, #a0a0a0, muted icon.
 pub fn field_label(lang: &str, key: &str, ic: &str) -> gpui::Div {
     div()
         .flex()
@@ -608,8 +515,6 @@ pub fn field_label(lang: &str, key: &str, ic: &str) -> gpui::Div {
         )
 }
 
-/// One-line muted helper text under a form control (text-xs, no extra margin —
-/// the parent field column's GAP_FIELD supplies the spacing).
 pub fn field_help(lang: &str, key: &str) -> Option<gpui::Div> {
     Some(
         div()
@@ -619,12 +524,6 @@ pub fn field_help(lang: &str, key: &str) -> Option<gpui::Div> {
     )
 }
 
-// ---------------------------------------------------------------------------
-// Fuzzy category matching — ported from legacy/src/utils/fuzzy.ts
-// (fuzzySearchCategories): Levenshtein similarity + startsWith / contains /
-// popularity bonuses, cutoff 0.3, limit 3. Empty query returns the top
-// categories by count.
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 pub struct CategorySuggestion {
@@ -694,25 +593,6 @@ pub fn fuzzy_search_categories(
     scored.into_iter().take(limit).map(|(_, c)| c.clone()).collect()
 }
 
-/// Editable category combobox for the trigger form, matching the original
-/// app (legacy/src/components/TriggerForm.tsx): an input field the user types
-/// into; while open, a dropdown under the input lists fuzzy-matched existing
-/// categories with their trigger counts and a Check icon on the row equal to
-/// the current value; picking a row fills the input and closes; typing free
-/// text is allowed (new categories are created on save). The PopupSelect
-/// widget remains for plain choice dropdowns (language, font size).
-/// `edit` is the shared LineEditor for the value; `open` mirrors the app's
-/// open flag: the parent opens on focus/click (`on_open`) and typing (it
-/// observes the editor); rows close via `on_pick`; outside clicks close via
-/// `on_close`.
-///
-/// The editor spans the full width of its row (the legacy combobox occupies
-/// a full form column; in the gpui form the row is the whole panel). The
-/// suggestion card is anchored like the popup menus: it `attach()`es to the
-/// input element's captured window-space bounds (`anchor` tracker) — directly
-/// under the typed text, as wide as the input, flipping above when the window
-/// bottom would clip it — 4px down, the legacy .category-dropdown
-/// margin-top.
 #[allow(clippy::too_many_arguments)]
 pub fn category_combo<V: 'static>(
     id: &'static str,
@@ -734,22 +614,13 @@ pub fn category_combo<V: 'static>(
         .flex()
         .w_full()
         .child(edit_shell(cx, edit, focused, accent, SharedString::from(format!("{id}-field"))))
-        // The input shell is the card's anchor element: record its window
-        // bounds each paint (no click/pointer data involved).
         .child(anchor_probe(anchor))
-        // Opening on click (the editor focuses on mouse-down inside); the
-        // LineEditor child does not stop propagation, so the click bubbles.
         .on_click(cx.listener(move |this, _, window, cx| (on_open)(this, window, cx)));
 
-    // Card spans the input's full rendered width (legacy .category-dropdown
-    // is left:0; right:0 under the input).
     let card_w = anchor_of(anchor).map(|b| b.size.width).unwrap_or(px(200.));
     let suggestions_is_empty = suggestions.is_empty();
     let current = current.trim().to_string();
     let card = if suggestions_is_empty {
-        // Nothing matches (or no categories exist yet): show the i18n'd
-        // "will be a new category" sentence instead of an empty card; the
-        // typed name still saves as-is.
         base_card(SharedString::from(format!("{id}-menu")), card_w).child(
             div()
                 .px(px(12.))
@@ -802,8 +673,6 @@ pub fn category_combo<V: 'static>(
     let card = card.on_mouse_down_out(cx.listener(move |this, _, window, cx| {
         (on_close)(this, window, cx);
     }));
-    // Open fade: the card mounts fresh whenever the combobox opens; wrap
-    // LAST so on_mouse_down_out stays registered.
     let card = card.with_animation(
         SharedString::from(format!("{id}-combo-fade")),
         fade_in(130),
@@ -818,11 +687,6 @@ pub fn category_combo<V: 'static>(
         .min_w_0()
         .child(input)
         .when(open, |el| {
-            // Same element-anchored placement as the popup menus: the card's
-            // top-left lands on the input element's bottom-left (window
-            // space), flipping above when the window bottom would clip it.
-            // The 4px offset is the legacy .category-dropdown margin-top; the
-            // attach flip negates it on the way up.
             let anchored_card = match anchor_of(anchor) {
                 Some(bounds) => anchored()
                     .anchor(Anchor::TopLeft)
@@ -840,11 +704,6 @@ pub fn category_combo<V: 'static>(
         })
 }
 
-/// The dark rounded dropdown card shell shared by the combobox suggestion
-/// rows and the "new category" hint (forms.css dropdown tokens: bg #1a1a1a,
-/// border #2a2a2a, radius 10px, items padding 8px 12px, hover #252525).
-/// `w` spans the anchoring control's width (legacy .category-dropdown is
-/// left:0;right:0 under its input).
 fn base_card(id: SharedString, w: Pixels) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -861,46 +720,25 @@ fn base_card(id: SharedString, w: Pixels) -> gpui::Stateful<gpui::Div> {
         .shadow_lg()
 }
 
-// ---------------------------------------------------------------------------
-// PopupSelect — a polished dropdown replacing the legacy <select>
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 pub struct SelectOption {
     pub value: SharedString,
     pub label: String,
-    /// Lucide icon file stem rendered before the label.
     pub icon: Option<&'static str>,
-    /// One-line helper text shown muted on the second line.
     pub desc: Option<String>,
 }
 
-/// Window-space anchor for element-attached dropdowns: the control's real
-/// bounds, captured at paint time by an inset-zero canvas child. No click or
-/// pointer coordinates are involved (a `ClickEvent` only ever carries the
-/// pointer position, which estimates the control badly when the control is
-/// wider than a line box). `window.layout_bounds` adds the accumulated
-/// element offset, so the captured bounds are true window coordinates even
-/// inside scrolled panels.
-///
-/// Each widget call site holds its own tracker (created via
-/// [`anchor_tracker`]); the probe refreshes it on every paint.
 pub type AnchorTracker = std::sync::Arc<std::sync::Mutex<Option<Bounds<Pixels>>>>;
 
-/// Create an anchor slot. One per dropdown control.
 pub fn anchor_tracker() -> AnchorTracker {
     std::sync::Arc::new(std::sync::Mutex::new(None))
 }
 
-/// Currently captured window-space bounds, if the control has painted at
-/// least once.
 fn anchor_of(t: &AnchorTracker) -> Option<Bounds<Pixels>> {
     t.lock().ok().and_then(|b| *b)
 }
 
-/// Paint-time bounds recorder: an absolute, inset-zero canvas stretched over
-/// its parent control; its prepaint closure receives the element's final
-/// bounds. Must be added as the LAST child of the control being measured.
 fn anchor_probe(t: &AnchorTracker) -> gpui::Canvas<()> {
     let t = std::sync::Arc::clone(t);
     canvas(
@@ -915,24 +753,6 @@ fn anchor_probe(t: &AnchorTracker) -> gpui::Canvas<()> {
     .inset_0()
 }
 
-/// A select-like control: button trigger with a ChevronDown that opens a
-/// floating dark card (deferred + anchored, so it escapes scroll clipping),
-/// hover states, per-item icons and a Check mark on the selected row.
-///
-/// Anchoring (popover.rs pattern): the trigger carries an inset-zero canvas
-/// probe that records the trigger ELEMENT'S window-space bounds on every
-/// paint; the card `attach()`es to those bounds — its top-left lands on the
-/// trigger's bottom-left, the card is exactly as wide as the trigger, and
-/// gpui's built-in attach flip moves it ABOVE the trigger when the window
-/// bottom would clip it (never sideways). No pointer-position bounds capture.
-///
-/// The trigger is an input-field shell (forms.css): same height, padding, bg
-/// and radius as edit_shell, 12px gray chevron inset 12px from the right
-/// edge like the legacy select caret, and the input shells' border ring
-/// (150ms accent tween driven by the open state, no hover styling).
-///
-/// Pass `on_toggle` (open/close, usually flips a bool + notify), `on_pick`
-/// (stores the choice + closes) and `on_close` (outside-click dismissal).
 #[allow(clippy::too_many_arguments)]
 pub fn popup_select<V: 'static>(
     id: &'static str,
@@ -955,13 +775,7 @@ pub fn popup_select<V: 'static>(
         .flex_row()
         .items_center()
         .gap(px(8.))
-        // Legacy select caret geometry (forms.css select.input-field): 12px
-        // caret image with its right edge 0.75rem (12px) from the box edge
-        // and text stopping 2rem (32px) in. Right padding 12 + 12px caret +
-        // 8px gap reproduce that exactly; the left keeps the input padding.
         .pl(PAD_INPUT_X)
-        // Right side tightens to the legacy caret inset; vertical padding
-        // stays the input token so the trigger grows with rem like inputs.
         .pr(px(12.))
         .py(PAD_INPUT_Y)
         .min_h(EDITOR_MIN_H)
@@ -981,14 +795,8 @@ pub fn popup_select<V: 'static>(
         })
         .child(div().flex_1().min_w_0().truncate().child(trigger_label))
         .child(icon("ChevronDown", 12, TEXT_MUTED))
-        // Bounds probe must be painted inside the trigger: it measures the
-        // trigger's own box (padding box — the 1px border is the only delta).
         .child(anchor_probe(anchor))
         .on_click(cx.listener(move |this, _, window, cx| (on_toggle)(this, window, cx)));
-    // Border ring identical to the input shells: the 150ms accent tween driven
-    // by the open state (the trigger's focus analog), keyed so it replays on
-    // every open/close flip. forms.css defines no :hover on .input-field, so
-    // the trigger has no hover styling either.
     let trigger = trigger.with_animation(
         ElementId::NamedInteger(SharedString::from(format!("{id}-ring")), open as u64),
         Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
@@ -998,8 +806,6 @@ pub fn popup_select<V: 'static>(
         },
     );
 
-    // Card width = the trigger's real rendered width, captured at paint —
-    // the menu reads as an extension of the control.
     let card_w = anchor_of(anchor).map(|b| b.size.width).unwrap_or(min_w);
     let mut card = div()
         .id(SharedString::from(format!("{id}-menu")))
@@ -1066,10 +872,6 @@ pub fn popup_select<V: 'static>(
     let card = card.on_mouse_down_out(cx.listener(move |this, _, window, cx| {
         (on_close)(this, window, cx);
     }));
-    // Open animation: quick fade-in each time the menu mounts. The animation
-    // wraps the element LAST so on_mouse_down_out (stateful interactivity)
-    // stays registered; it replays on every open because the card only
-    // exists while `open`.
     let card = card.with_animation(
         SharedString::from(format!("{id}-menu-fade")),
         fade_in(130),
@@ -1082,12 +884,6 @@ pub fn popup_select<V: 'static>(
         .flex_col()
         .child(trigger)
         .when(open, |el| {
-            // anchor() default is TopLeft; attach() puts that corner of the
-            // card on the trigger's bottom-left (window space). The built-in
-            // attach flip only engages when the card overflows the window —
-            // it moves the card ABOVE the trigger (its bottom-left onto the
-            // trigger's top-left), never sideways. The margin snap keeps the
-            // final box inside the window.
             let anchored_card = match anchor_of(anchor) {
                 Some(bounds) => anchored()
                     .anchor(Anchor::TopLeft)
@@ -1103,9 +899,6 @@ pub fn popup_select<V: 'static>(
         })
 }
 
-// ---------------------------------------------------------------------------
-// LineEditor — single- or multi-line text input (gpui 0.3 pattern)
-// ---------------------------------------------------------------------------
 
 pub struct LineEditor {
     focus_handle: FocusHandle,
@@ -1123,7 +916,6 @@ pub struct LineEditor {
 }
 
 impl LineEditor {
-    /// Create inside any context; `content` may be pre-filled (cursor at end).
     pub fn entity<T: 'static>(
         multiline: bool,
         placeholder: &str,
@@ -1170,7 +962,6 @@ impl LineEditor {
         self.placeholder = text.into();
     }
 
-    /// FocusHandle clone so parents can focus this editor from listeners.
     pub fn handle(&self) -> FocusHandle {
         self.focus_handle.clone()
     }
@@ -1228,7 +1019,6 @@ impl LineEditor {
         cx.notify();
     }
 
-    /// Line index containing `offset` (the last line owns end-of-content).
     fn line_index_for_offset(&self, offset: usize) -> usize {
         for (i, start) in self.line_starts.iter().enumerate() {
             let end = start + self.line_layouts[i].text.len();
@@ -1286,8 +1076,6 @@ impl LineEditor {
         self.replace_text_in_range(None, new_text, window, cx);
     }
 
-    /// Previous char boundary at or before `offset` (byte-wise; no
-    /// unicode-segmentation dependency).
     fn previous_boundary(&self, offset: usize) -> usize {
         let mut last = 0usize;
         for (i, ch) in self.content.char_indices() {
@@ -1379,8 +1167,6 @@ impl LineEditor {
         if self.multiline {
             self.replace_selected("\n", window, cx);
         }
-        // single-line editors do nothing; the action is consumed so it does
-        // not bubble as an unhandled action
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
@@ -1418,9 +1204,6 @@ impl LineEditor {
         cx: &mut Context<Self>,
     ) {
         self.is_selecting = true;
-        // Click-to-focus: input.rs focuses the handle on interaction; without
-        // this, editors are only reachable via the programmatic focus at form
-        // open.
         window.focus(&self.focus_handle.clone(), cx);
         window.request_virtual_keyboard();
         if event.modifiers.shift {
@@ -1616,7 +1399,6 @@ impl LineEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Sanitize byte offsets onto UTF-8 char boundaries.
         let clamp_boundary = |mut idx: usize| {
             let len = self.content.len();
             idx = idx.min(len);
@@ -1682,7 +1464,6 @@ impl Focusable for LineEditor {
     }
 }
 
-/// Split `content` into `(line_start_byte, line_text)` pairs, one per `\n`.
 pub fn split_lines(content: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut start = 0usize;
@@ -1758,7 +1539,6 @@ impl Element for EditElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            // #666666 placeholder (forms.css)
             (input.placeholder.clone(), hsla(0., 0., 0.4, 1.))
         } else {
             (content.clone(), style.color)
@@ -1975,7 +1755,6 @@ mod tests {
         assert_eq!(parse_hex_color("#8b5cf6"), 0x8b5cf6);
         assert_eq!(parse_hex_color("8b5cf6"), 0x8b5cf6);
         assert_eq!(parse_hex_color(" #10b981 "), 0x10b981);
-        // bad input -> default violet
         assert_eq!(parse_hex_color("nope"), DEFAULT_ACCENT);
         assert_eq!(parse_hex_color("#12345"), 0x8b5cf6);
         assert_eq!(parse_hex_color(""), 0x8b5cf6);
@@ -1983,12 +1762,9 @@ mod tests {
 
     #[test]
     fn on_accent_white_for_dark_accents_black_for_light() {
-        // violet/indigo/blue/cyan/emerald/orange/red family -> white ink
-        // (relative luminance below 0.4)
         for accent in [0x8b5cf6, 0xa78bfa, 0x6366f1, 0x3b82f6, 0x06b6d4, 0x10b981, 0xf97316, 0xef4444] {
             assert_eq!(on_accent(accent), 0xffffff, "accent {:06x}", accent);
         }
-        // bright green / amber -> dark ink (luminance above 0.4)
         for accent in [0x22c55e, 0xf59e0b] {
             assert_eq!(on_accent(accent), 0x17171c, "accent {:06x}", accent);
         }
@@ -1996,24 +1772,20 @@ mod tests {
 
     #[test]
     fn on_accent_extremes() {
-        // pure white bg -> black ink; pure black bg -> white ink
         assert_eq!(on_accent(0xffffff), 0x17171c);
         assert_eq!(on_accent(0x000000), 0xffffff);
     }
 
     #[test]
     fn mix_over_blends_channels() {
-        // 50% gray over black
         assert_eq!(mix_over(0x808080, 0.5, 0x000000), 0x404040);
-        // 100% keeps fg
         assert_eq!(mix_over(0x102030, 1.0, 0xffffff), 0x102030);
-        // 0% keeps bg
         assert_eq!(mix_over(0x102030, 0.0, 0x556677), 0x556677);
     }
 
     #[test]
     fn lighten_mixes_toward_white() {
-        assert_eq!(lighten(0x000000), 0x404040); // 25% toward white
+        assert_eq!(lighten(0x000000), 0x404040);
         assert_eq!(lighten(0xffffff), 0xffffff);
         assert!(lighten(0x8b5cf6) > 0x8b5cf6);
     }

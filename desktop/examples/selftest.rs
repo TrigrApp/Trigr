@@ -1,12 +1,3 @@
-//! Injection self-test (run with: cargo run --release -p trigr --example selftest)
-//! Sends real SendInput keystrokes while the main trigr app (running separately
-//! with TRIGR_DEBUG=1) reports whether its low-level hook still sees them.
-//!
-//! Phases: inject "AAAA" (hook liveness) -> inject "e.home" (full pipeline)
-//!         -> inject "BBBB" (did the hook survive the expansion?) -> Return key.
-//!
-//! Focus an expendable window (untitled Notepad) BEFORE running.
-
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use std::thread::sleep;
 use std::time::Duration;

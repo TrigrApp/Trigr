@@ -1,6 +1,3 @@
-//! Trill scripting language reference data, condensed from the legacy
-//! `ScriptLangView.tsx` DOC_SECTIONS (same ten sections, same example code).
-
 pub struct DocCard {
     pub label: &'static str,
     pub tip: &'static str,

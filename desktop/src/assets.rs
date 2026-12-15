@@ -1,11 +1,3 @@
-//! Static asset registry — embedded icon + logo SVGs (gpui `AssetSource`).
-//!
-//! Icons are 24x24 stroke-based lucide icons (lucide-static 0.544, ISC license),
-//! tinted at paint time via `svg().text_color(...)`: gpui rasterizes the SVG to
-//! an alpha mask and fills it with the element's text color, so every source
-//! color is irrelevant — only coverage matters. The brand logo is the
-//! parent-provided `logo.svg` (dark tile + violet bolt + lavender caret).
-
 use gpui::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
@@ -46,8 +38,6 @@ const ICON_ZAP: &[u8] = include_bytes!("../assets/icons/Zap.svg");
 
 const LOGO_SVG: &str = include_str!("../assets/logo.svg");
 
-/// Serves "logo.svg" and "icons/<Name>.svg" from compile-time embedded bytes.
-/// Unknown paths resolve to `None` (e.g. bundled-font probes fall through).
 pub struct Assets;
 
 impl AssetSource for Assets {

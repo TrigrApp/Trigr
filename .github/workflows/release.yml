@@ -1,16 +1,3 @@
-# Release workflow: push a vX.Y.Z tag -> build, sign, publish, update feed.
-#
-# REQUIRED GitHub repo secrets (Settings -> Secrets and variables -> Actions):
-#   TAURI_SIGNING_PRIVATE_KEY          contents of the minisign secret key
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD password for that key (empty ok)
-# The matching PUBLIC key is embedded in the app (desktop/src/updater.rs)
-# and in tauri.conf.json for 0.1.x.
-#
-# Steps: sync VERSION -> build -> zip -> minisign sign -> GitHub Release
-# with assets -> regenerate website/public/updates.json -> commit it back.
-#
-# The signing key never enters the repo; it is provided as a secret at build time.
-
 name: release
 
 on:
