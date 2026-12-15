@@ -125,3 +125,279 @@ pub const QUICK_EXAMPLES: &[(&str, &str)] = &[
     ("Object", "let user = { name: \"Alice\", age: 30 }\nuser.name"),
     ("Args", "if len(args) > 0 then args[0] else \"no args\""),
 ];
+
+pub const CODE_TEXT: u32 = 0xe6e6eb;
+pub const CODE_COMMENT: u32 = 0x6e6e78;
+pub const CODE_STRING: u32 = 0x7ee787;
+pub const CODE_NUMBER: u32 = 0x79c0ff;
+pub const CODE_KEYWORD: u32 = 0xa78bfa;
+pub const CODE_PUNCT: u32 = 0x9a9aa5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeSpan {
+    pub start: usize,
+    pub len: usize,
+    pub color: u32,
+}
+
+impl CodeSpan {
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.start..self.start + self.len
+    }
+}
+
+pub const TRILL_KEYWORDS: &[&str] = &[
+    "if", "else", "then", "for", "in", "let", "return", "fn", "match", "true", "false", "nil",
+    "and", "or", "not",
+];
+
+pub const TRILL_BUILTINS: &[&str] = &[
+    "upper", "lower", "trim", "trim_start", "trim_end", "len", "length", "repeat", "replace",
+    "slice", "split", "contains", "starts_with", "ends_with", "substr", "reverse", "pad_start",
+    "pad_end", "concat", "title", "join",
+    "to_num", "number", "to_str", "string", "floor", "ceil", "ceiling", "round", "abs", "min",
+    "max", "clamp", "rand", "random",
+    "list", "choice", "first", "last", "map", "filter", "sort", "join_list",
+    "now", "today", "date_add", "date_format",
+];
+
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
+}
+
+fn push_span(spans: &mut Vec<CodeSpan>, start: usize, len: usize, color: u32) {
+    if len > 0 {
+        spans.push(CodeSpan { start, len, color });
+    }
+}
+
+pub fn trill_spans(line: &str) -> Vec<CodeSpan> {
+    let b = line.as_bytes();
+    let n = b.len();
+    let mut spans: Vec<CodeSpan> = Vec::new();
+    let mut i = 0;
+
+    while i < n {
+        let c = b[i];
+
+        if c == b' ' || c == b'\t' || c == b'\r' {
+            let s = i;
+            while i < n && (b[i] == b' ' || b[i] == b'\t' || b[i] == b'\r') {
+                i += 1;
+            }
+            push_span(&mut spans, s, i - s, CODE_TEXT);
+            continue;
+        }
+
+        if c == b'/' && i + 2 <= n && (b[i + 1] == b'/' || b[i + 1] == b'*') {
+            let s = i;
+            let end = if b[i + 1] == b'/' {
+                n
+            } else {
+                match b[i + 2..].windows(2).position(|w| w == b"*/") {
+                    Some(p) => i + 2 + p + 2,
+                    None => n,
+                }
+            };
+            push_span(&mut spans, s, end - s, CODE_COMMENT);
+            i = end;
+            continue;
+        }
+
+        if c == b'"' || c == b'\'' {
+            let s = i;
+            let mut j = i + 1;
+            while j < n {
+                if b[j] == b'\\' {
+                    j += 2;
+                } else if b[j] == c {
+                    j += 1;
+                    break;
+                } else {
+                    j += 1;
+                }
+            }
+            let end = j.min(n);
+            push_span(&mut spans, s, end - s, CODE_STRING);
+            i = end;
+            continue;
+        }
+
+        let starts_number = if c.is_ascii_digit() {
+            true
+        } else if c == b'-' && i + 1 < n && b[i + 1].is_ascii_digit() {
+            i == 0 || !is_word_byte(b[i - 1])
+        } else {
+            false
+        };
+        if starts_number {
+            let s = i;
+            if c == b'-' {
+                i += 1;
+            }
+            let mut has_dot = false;
+            while i < n {
+                if b[i].is_ascii_digit() {
+                    i += 1;
+                } else if b[i] == b'.' && !has_dot && i + 1 < n && b[i + 1].is_ascii_digit() {
+                    has_dot = true;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            push_span(&mut spans, s, i - s, CODE_NUMBER);
+            continue;
+        }
+
+        if c.is_ascii_alphabetic() || c == b'_' || c >= 0x80 {
+            let s = i;
+            while i < n && is_word_byte(b[i]) {
+                i += 1;
+            }
+            let word = &line[s..i];
+            let color = if TRILL_KEYWORDS.contains(&word) || TRILL_BUILTINS.contains(&word) {
+                CODE_KEYWORD
+            } else {
+                CODE_TEXT
+            };
+            push_span(&mut spans, s, i - s, color);
+            continue;
+        }
+
+        push_span(&mut spans, i, 1, CODE_PUNCT);
+        i += 1;
+    }
+
+    let mut merged: Vec<CodeSpan> = Vec::with_capacity(spans.len());
+    for s in spans {
+        match merged.last_mut() {
+            Some(prev) if prev.color == s.color && prev.start + prev.len == s.start => {
+                prev.len += s.len;
+            }
+            _ => merged.push(s),
+        }
+    }
+    merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spans_of(line: &str) -> Vec<(usize, usize, u32)> {
+        trill_spans(line)
+            .into_iter()
+            .map(|s| (s.start, s.start + s.len, s.color))
+            .collect()
+    }
+
+    #[test]
+    fn keywords_and_builtins_are_violet_plain_idents_default() {
+        let spans = trill_spans("let name = upper(name)");
+        let words: Vec<(&str, u32)> = spans
+            .iter()
+            .map(|s| (line_word("let name = upper(name)", s), s.color))
+            .collect();
+        assert!(words.contains(&("let", CODE_KEYWORD)));
+        assert!(words.contains(&("upper", CODE_KEYWORD)));
+        assert!(words.contains(&("name", CODE_TEXT)));
+        for w in [
+            "if", "else", "then", "for", "in", "let", "return", "fn", "match", "true", "false",
+            "nil", "and", "or", "not",
+        ] {
+            assert_eq!(trill_spans(w)[0].color, CODE_KEYWORD, "keyword {w}");
+        }
+        for w in [
+            "upper", "lower", "trim", "join", "map", "filter", "join_list", "date_format", "now",
+            "today", "rand", "floor", "first", "sort", "split",
+        ] {
+            assert_eq!(trill_spans(w)[0].color, CODE_KEYWORD, "builtin {w}");
+        }
+    }
+
+    fn line_word<'a>(line: &'a str, s: &CodeSpan) -> &'a str {
+        &line[s.start..s.start + s.len]
+    }
+
+    #[test]
+    fn strings_chars_numbers_get_their_colors() {
+        assert_eq!(spans_of("\"a\\\"b\""), vec![(0, 6, CODE_STRING)]);
+        assert_eq!(spans_of("'a'"), vec![(0, 3, CODE_STRING)]);
+        assert_eq!(spans_of("42 3.14 -7")[0], (0, 2, CODE_NUMBER));
+        assert_eq!(
+            spans_of("[-1]"),
+            vec![(0, 1, CODE_PUNCT), (1, 3, CODE_NUMBER), (3, 4, CODE_PUNCT)]
+        );
+        assert!(spans_of("10-20").contains(&(2, 3, CODE_PUNCT)));
+        assert!(spans_of("10-20").contains(&(0, 2, CODE_NUMBER)));
+        assert!(spans_of("10-20").contains(&(3, 5, CODE_NUMBER)));
+        assert_eq!(
+            spans_of("1.2.3"),
+            vec![(0, 3, CODE_NUMBER), (3, 4, CODE_PUNCT), (4, 5, CODE_NUMBER)]
+        );
+    }
+
+    #[test]
+    fn comments_cover_to_eol_and_stop_at_close_marker() {
+        assert_eq!(spans_of("// note"), vec![(0, 7, CODE_COMMENT)]);
+        let spans = spans_of("let x = 5 // tail");
+        assert_eq!(spans.last().copied(), Some((10, 17, CODE_COMMENT)));
+        let spans = spans_of("/* mid */ upper(x)");
+        assert_eq!(spans[0], (0, 9, CODE_COMMENT));
+        assert!(spans_of("let y = /* c */ 5").iter().any(|s| s.2 == CODE_COMMENT));
+    }
+
+    #[test]
+    fn punctuation_braces_pipes_arrows_are_muted() {
+        for line in ["{{", "|", "=>", "()", "[]", ">="] {
+            assert!(
+                trill_spans(line).iter().all(|s| s.color == CODE_PUNCT),
+                "line should be all punctuation: {line}"
+            );
+        }
+        assert_eq!(trill_spans("{{")[0].len, 2);
+        assert_eq!(trill_spans("=>")[0].len, 2);
+    }
+
+    #[test]
+    fn spans_cover_whole_line_sorted_and_char_aligned() {
+        for line in [
+            "",
+            "   ",
+            "let score = 85",
+            "match status {",
+            "  \"warning\" => \"yellow\",",
+            "\"héllo\" | upper(x)",
+            "[1, 2, 3] | map(x => x * 2)",
+            "if len(args) > 0 then args[0] else \"no args\"",
+            "now(\"%Y-%m-%d\") /* trailing",
+        ] {
+            let covered = line.len();
+            let mut cursor = 0;
+            for s in trill_spans(line) {
+                assert!(s.len > 0, "empty span in '{line}'");
+                assert_eq!(s.start, cursor, "gap or overlap in '{line}'");
+                assert!(line.is_char_boundary(s.start) && line.is_char_boundary(s.range().end));
+                cursor = s.range().end;
+            }
+            assert_eq!(cursor, covered, "line not fully covered: '{line}'");
+        }
+    }
+
+    #[test]
+    fn doc_snippet_pipeline_scans_without_panics_on_all_doc_data() {
+        for section in DOC_SECTIONS {
+            for card in section.cards {
+                for line in card.code.split('\n') {
+                    trill_spans(line);
+                }
+            }
+        }
+        for (_, code) in QUICK_EXAMPLES {
+            for line in code.split('\n') {
+                trill_spans(line);
+            }
+        }
+    }
+}

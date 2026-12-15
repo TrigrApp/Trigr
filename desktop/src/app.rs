@@ -1,4 +1,4 @@
-use crate::docs::{DOC_SECTIONS, QUICK_EXAMPLES};
+use crate::docs::{CODE_TEXT, DOC_SECTIONS, QUICK_EXAMPLES, trill_spans};
 use crate::i18n::t;
 use crate::settings::AppSettings;
 use crate::updater::{self, UPDATER_ENDPOINT};
@@ -15,7 +15,7 @@ use crate::widgets::{
 };
 use gpui::{
     actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, Animation, AnimationExt,
-    Context, ElementId, Entity, SharedString, SpringAnimation, Window,
+    Context, ElementId, Entity, HighlightStyle, SharedString, SpringAnimation, StyledText, Window,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -312,7 +312,8 @@ impl TrigrApp {
             if let Some(n) = badge {
                 item = item.child(
                     div()
-                        .px(px(6.))
+                        .pl(px(6.))
+                        .pr(px(9.))
                         .rounded(RADIUS_PILL)
                         .text_xs()
                         .bg(rgb(if active { mix_over(accent, 0.3, BG_SIDEBAR) } else { BG_TERTIARY }))
@@ -867,7 +868,8 @@ impl TrigrApp {
                         .child(div().child(cat.clone()))
                         .child(
                             div()
-                                .px(px(6.))
+                                .pl(px(6.))
+                                .pr(px(9.))
                                 .rounded(RADIUS_PILL)
                                 .text_xs()
                                 .bg(rgb(BG_TERTIARY))
@@ -913,7 +915,8 @@ impl TrigrApp {
                     .flex_shrink_0()
                     .items_center()
                     .gap(px(4.))
-                    .px(px(6.))
+                    .pl(px(6.))
+                    .pr(px(9.))
                     .py(px(1.))
                     .rounded(RADIUS_PILL)
                     .text_xs()
@@ -1949,16 +1952,27 @@ impl TrigrApp {
                                 .py(px(8.))
                                 .mt(px(2.))
                                 .children(c.code.split('\n').map(|line| {
-                                    div()
+                                    let base = div()
                                         .whitespace_nowrap()
                                         .text_sm()
-                                        .text_color(rgb(TEXT_PRIMARY))
-                                        .font_family(CODE_FONT)
-                                        .child(if line.is_empty() {
-                                            " ".to_string()
-                                        } else {
-                                            line.to_string()
-                                        })
+                                        .text_color(rgb(CODE_TEXT))
+                                        .font_family(CODE_FONT);
+                                    if line.is_empty() {
+                                        return base.child(" ".to_string());
+                                    }
+                                    base.child(
+                                        StyledText::new(line).with_highlights(
+                                            trill_spans(line).into_iter().map(|s| {
+                                                (
+                                                    s.range(),
+                                                    HighlightStyle {
+                                                        color: Some(rgb(s.color).into()),
+                                                        ..Default::default()
+                                                    },
+                                                )
+                                            }),
+                                        ),
+                                    )
                                 })),
                         )
                 }));
@@ -2036,7 +2050,8 @@ impl TrigrApp {
                         .flex_row()
                         .items_center()
                         .gap(px(6.))
-                        .px(px(10.))
+                        .pl(px(10.))
+                        .pr(px(13.))
                         .py(px(5.))
                         .rounded(RADIUS_PILL)
                         .text_xs()
@@ -2270,7 +2285,8 @@ impl TrigrApp {
                     )
                     .child(
                         div()
-                            .px(px(6.))
+                            .pl(px(6.))
+                            .pr(px(9.))
                             .rounded(RADIUS_PILL)
                             .text_xs()
                             .bg(rgb(BG_TERTIARY))

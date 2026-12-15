@@ -107,9 +107,12 @@ pub fn rotating_icon(
     on: bool,
     id: impl Into<ElementId>,
 ) -> gpui::AnimationElement<gpui::Svg> {
+    // gpui's percentage() is a fraction of one full circle (0..=1); the call
+    // sites pass degrees, so convert. Without this, 90deg at the one-shot's
+    // clamped end state (delta=1) equals 90 full turns: no net rotation at all.
     icon(name, size_px, color).with_animation(id, fade_in(160), move |svg, delta| {
         svg.with_transformation(Transformation::rotate(percentage(
-            if on { deg } else { 0.0 } * delta,
+            (if on { deg } else { 0.0 } * delta) / 360.0,
         )))
     })
 }
@@ -259,7 +262,9 @@ pub fn code_badge(text: impl Into<SharedString>, accent: u32) -> gpui::Div {
     div()
         .min_w_0()
         .max_w(px(260.))
-        .px(px(7.))
+        .pl(px(7.))
+        // roomier right side keeps the last glyph clear of the rounded pill edge
+        .pr(px(10.))
         .py(px(2.))
         .rounded(RADIUS_PILL)
         .text_sm()
