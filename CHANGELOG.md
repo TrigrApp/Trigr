@@ -2,21 +2,21 @@
 
 All notable changes to trigr are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [semver](https://semver.org) while 0.x.
-The app version lives in one place — the repo-root `VERSION` file — and is
-synced everywhere by `python release/bump.py` (run it after every `--set`).
+The app version lives in one place: the repo-root `VERSION` file, synced
+everywhere by `python release/bump.py` (run it after every `--set`).
 
 ## [Unreleased]
 
-## [0.2.0] — 2026-05-13 (native rewrite)
+## [0.2.0] (2026-12-15, native rewrite)
 
 ### Added
 - **Native desktop app** (`desktop/`): the Tauri webview app is replaced by a
-  GPUI-based Rust app — no Node toolchain, no WebView2 runtime processes, one
+  GPUI-based Rust app. No Node toolchain, no WebView2 runtime processes, one
   small binary.
-- **Rewritten engine** (`engine/` crate): trigger matching now walks a
+- **Rewritten engine** (`engine/` crate): trigger matching walks a
   reverse-trie (cost per keystroke is bounded by the longest matched suffix,
   instead of scanning every trigger and cloning the typed buffer on every key).
-  Expansions run on a single worker thread instead of a thread per trigger hit.
+  Expansions run on one persistent worker thread instead of a thread per hit.
   `{{...}}` scripts are parsed once and cached.
 - **In-app docs view** and clearer argument/Trill documentation.
 
