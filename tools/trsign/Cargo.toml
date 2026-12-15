@@ -1,0 +1,12 @@
+[package]
+name = "trsign"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "trsign"
+path = "src/main.rs"
+
+[dependencies]
+minisign = "0.11"

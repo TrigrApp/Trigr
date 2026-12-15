@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
 
-const PUBKEY_LINE: &str = "RWTZM9gOSyeou78AGcdelpo+x8skGKjLBRtvVpxRCw4g2vcZJZpfMi8r";
+const PUBKEY_LINE: &str = "RWQ/fJa2qToDFjxKR3O5cXM+XALjQysZYqj6N65wGZiPwErHTsz9vX7S";
 
 pub const UPDATER_ENDPOINT: &str = "https://trigr.pancake.wtf/updates.json";
 
@@ -162,6 +162,13 @@ mod tests {
         assert!(is_newer("0.2.0", "0.2.0-rc1"));
         assert!(is_newer("v0.3.0", "0.2.9"));
         assert!(!is_newer("0.2.0-rc1", "0.2.0"));
+    }
+
+    #[test]
+    fn trsign_signature_verifies() {
+        const PAYLOAD: &[u8] = b"release-payload";
+        const SIG: &str = "untrusted comment: signature from rsign secret key\nRUQ/fJa2qToDFvPXNWi7CdvbOV/7NVHgb9pCfAjtNwPnklupjVfs55vlCEPKyabXQEa6cXhACKhGgm/ipxXRnDqD5cZOtN9yLg0=\ntrusted comment: timestamp:1797355436\nQEy3gTt6bbiEjmCbAxu4dJ3MLipcRcOxbRQudCNq6zrj3MW75XHsvkD9cyM/uhstwa+9ahWwD/2/trXL5gHICQ==";
+        verify_signature(PAYLOAD, SIG).expect("updater must accept trsign-signed artifacts");
     }
 
     #[test]

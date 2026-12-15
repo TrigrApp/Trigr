@@ -46,19 +46,18 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
-      - name: Install tauri-cli (minisign signer, same as 0.1.x sigs)
+      - name: Build signer
         shell: bash
-        run: cargo install tauri-cli --version "^2" --locked
+        run: cargo build --release -p trsign
 
       - name: Sign artifact
-        shell: pwsh
-        env:
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        shell: bash
         run: |
-          $ver = "${{ steps.ver.outputs.version }}"
-          cargo tauri signer sign -k trigr-private.key `
-            --password "$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD" `
-            "target/trigr_${ver}_windows_x64.zip"
+          ver="${{ steps.ver.outputs.version }}"
+          ./target/release/trsign.exe sign \
+            trigr-private.key \
+            "target/trigr_${ver}_windows_x64.zip" \
+            "target/trigr_${ver}_windows_x64.zip.sig"
 
       - name: Generate updates.json and release notes
         shell: bash

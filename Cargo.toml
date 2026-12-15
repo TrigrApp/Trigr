@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["engine", "desktop", "tools/icongen"]
+members = ["engine", "desktop", "tools/icongen", "tools/trsign"]
 
 # gpui_platform 0.3.0 provides the platform bootstrapper:
 #   gpui_platform::application().run(|cx: &mut App| ...)
