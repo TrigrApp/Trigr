@@ -46,11 +46,11 @@ const features = [
 export const metadata: Metadata = {
   title: "trigr: text expansion at your fingertips",
   description:
-    "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type. Free and open source.",
+    "A native Windows text expander. Type a short trigger and trigr replaces it with full text anywhere you type. Free and open source.",
   openGraph: {
     title: "trigr: text expansion at your fingertips",
     description:
-      "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type.",
+      "A native Windows text expander. Type a short trigger and trigr replaces it with full text anywhere you type.",
     url: "https://trigr.pancake.wtf",
     siteName: "trigr",
     type: "website",
@@ -59,7 +59,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "trigr: text expansion at your fingertips",
     description:
-      "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type.",
+      "A native Windows text expander. Type a short trigger and trigr replaces it with full text anywhere you type.",
   },
 };
 
@@ -81,7 +81,7 @@ export default function Home() {
 
           <ScrollReveal delay={200}>
             <p className="text-base sm:text-lg text-secondary max-w-lg mx-auto mb-10 leading-relaxed">
-              A desktop text expander for Windows. Type a short trigger and
+              A native Windows text expander. Type a short trigger and
               trigr replaces it with full text, in any app.
             </p>
           </ScrollReveal>

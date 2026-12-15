@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 
 const title = "trigr: text expansion at your fingertips";
 const description =
-  "A desktop text expander for Windows. Type a short trigger and trigr replaces it with full text anywhere you type, with Trill scripting for dynamic content. Free and open source.";
+  "A native Windows text expander. Type a short trigger and trigr replaces it with full text anywhere you type, with Trill scripting for dynamic content. Free and open source.";
 
 export const metadata: Metadata = {
   title,
@@ -117,7 +117,7 @@ function Footer() {
               <span className="text-sm font-semibold">trigr</span>
             </div>
             <p className="text-xs text-muted/60 leading-relaxed max-w-[180px]">
-              A desktop text expander for Windows.
+              A native Windows text expander.
             </p>
           </div>
           <div>
