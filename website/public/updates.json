@@ -1,11 +1,11 @@
 {
-  "version": "0.1.6",
-  "pub_date": "2026-05-26T00:00:00Z",
-  "notes": "Add tray tooltip, autostart minimized, bump to v0.1.6",
+  "version": "0.2.0",
+  "pub_date": "2026-12-15T17:59:08Z",
+  "notes": "### Added\n- **Native desktop app** (`desktop/`): the Tauri webview app is replaced by a\n  GPUI-based Rust app \u2014 no Node toolchain, no WebView2 runtime processes, one\n  small binary.\n- **Rewritten engine** (`engine/` crate): trigger matching now walks a\n  reverse-trie (cost per keystroke is bounded by the longest matched suffix,\n  instead of scanning every trigger and cloning the typed buffer on every key).\n  Expansions run on a single worker thread instead of a thread per trigger hit.\n  `{{...}}` scripts are parsed once and cached.\n- **In-app docs view** and clearer argument/Trill documentation.\n\n### Changed\n- Monorepo: `application/` (old Tauri app) now lives under `legacy/` for\n  reference; both previous repos' histories are preserved in this one repo.\n- Releases are automated: push a `vX.Y.Z` tag \u2192 GitHub Actions builds, signs,\n  publishes a GitHub Release, and refreshes `website/public/updates.json`.\n  The download page reads its version from `updates.json` (it used to be\n  hardcoded in a React component).\n- The in-app updater (0.2+) polls the same endpoint and verifies minisign\n  signatures with the same public key as 0.1.x.\n\n### Fixed\n- Args-mode triggers inside packages now fire (0.1.x silently skipped them).\n- Version drift between `Cargo.toml` and `package.json`/`tauri.conf.json`\n  (0.1.4\u20130.1.6) is structurally prevented by `release/bump.py --check`.\n\n### Migration\n- 0.1.x users: install 0.2.0 from the website; triggers, global variables,\n  settings and installed packages are preserved (same `%APPDATA%\\com.rubik.trigr` data).",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://trigr.pancake.wtf/downloads/trigr_0.1.6_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRK2lJRkUrazAveWVtTHB6bjVoZVV6N3p1aktsME9jNTdxQTdSOEJoNVJNaldFOUJ6ZnlyK1NVVExEREdrc3R5T3hMeHRXRmREdXc0UmprajJsYVU3R01HS0RObkNmZnd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzc5Nzc0MDE0CWZpbGU6dHJpZ3JfMC4xLjZfeDY0LXNldHVwLmV4ZQpaOEg0cUJWUlczKzcwZzAvRU1NS0w0SjdaRGFUcEFYZ05MU3ZHSEdZczRMZm1UTzQ2dDJUT1NMWHpFY2RkTGU2dmM2WUlrVmcwQVdGanRldXROMUpBdz09Cg=="
+      "url": "https://github.com/TrigrApp/Trigr/releases/download/v0.2.0/trigr_0.2.0_windows_x64.zip",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHJzaWduIHNlY3JldCBrZXkKUlVUVmJZb1VZSnNhWldXRXh5VHZjOUNnR21pZEtEb2tIWVc0dTdhZStDay95WHBjM1hKVnJMYTRoeWVWVVludjNVdDR3akhVc0ZmdW9QVDZLUW5KQTcxbXBBVVBFVUVkUFFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzU3NTQ3ClQwT3MwVnA5OVZLbUdtZVVNVnM3Q3hzNVZXQ2NmNmMwL0pWYlE4a2hIYjhuT0pBdlBRdXZWVGxjd05mcFRvYWZiNjI5RmN0SDUwcDJRK3pGZGJVd0RRPT0K"
     }
   }
 }
