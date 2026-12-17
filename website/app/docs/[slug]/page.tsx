@@ -20,13 +20,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const doc = docs.find((d) => d.slug === slug);
   if (!doc) return {};
   return {
-    title: `${doc.title} - trigr docs`,
+    title: doc.title,
     description: doc.description,
     openGraph: {
       title: doc.title,
       description: doc.description,
       url: `${siteUrl}/docs/${doc.slug}`,
-      siteName: "trigr",
+      siteName: "Trigr",
       type: "article",
     },
     twitter: {

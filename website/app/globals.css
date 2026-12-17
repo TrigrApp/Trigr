@@ -91,8 +91,13 @@ body {
     0 0 60px -12px rgba(139, 92, 246, 0.35);
 }
 
+/* Paint-only on purpose: only transform, border-color and box-shadow change
+   on hover, so the transition list names those three and nothing else. */
 .card-hover {
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .card-hover:hover {
@@ -187,60 +192,42 @@ body {
   color: #e4e4e7;
 }
 
+/* Docs code highlights use the same token palette as the hero Trill card
+   (desktop/src/docs.rs): keyword and builtin call sites violet #a78bfa,
+   strings and char literals warm green #7ee787, numbers cyan #79c0ff,
+   comments #6e6e78, punctuation and operators #9a9aa5, identifiers #e6e6eb. */
 .doc-content .token.comment,
 .doc-content .token.prolog,
 .doc-content .token.doctype,
 .doc-content .token.cdata {
-  color: #52525b;
+  color: #6e6e78;
 }
 
-.doc-content .token.punctuation {
-  color: #a1a1aa;
+.doc-content .token.punctuation,
+.doc-content .token.operator {
+  color: #9a9aa5;
 }
 
-.doc-content .token.property,
-.doc-content .token.tag,
+.doc-content .token.keyword,
 .doc-content .token.boolean,
-.doc-content .token.number,
-.doc-content .token.constant,
-.doc-content .token.symbol,
-.doc-content .token.deleted {
+.doc-content .token.nil,
+.doc-content .token.builtin {
   color: #a78bfa;
 }
 
-.doc-content .token.selector,
-.doc-content .token.attr-name,
 .doc-content .token.string,
 .doc-content .token.char,
-.doc-content .token.builtin {
-  color: #4ade80;
+.doc-content .token.escape {
+  color: #7ee787;
 }
 
-.doc-content .token.operator,
-.doc-content .token.entity,
-.doc-content .token.url,
+.doc-content .token.number,
+.doc-content .token.constant {
+  color: #79c0ff;
+}
+
 .doc-content .token.variable {
-  color: #fbbf24;
-}
-
-.doc-content .token.atrule,
-.doc-content .token.attr-value,
-.doc-content .token.keyword {
-  color: #818cf8;
-}
-
-.doc-content .token.function {
-  color: #f472b6;
-}
-
-.doc-content .token.regex,
-.doc-content .token.important {
-  color: #fb923c;
-}
-
-.doc-content .token.nil {
-  color: #52525b;
-  font-style: italic;
+  color: #e6e6eb;
 }
 
 .doc-content h2 {
@@ -460,4 +447,106 @@ body {
   border-radius: 8px;
   border: 1px solid var(--color-border);
   max-width: 100%;
+}
+
+.bg-grid {
+  background-image: radial-gradient(
+    circle,
+    var(--color-border) 1px,
+    transparent 1px
+  );
+  background-size: 26px 26px;
+  mask-image: radial-gradient(
+    ellipse 65% 55% at 50% 0%,
+    black 30%,
+    transparent 100%
+  );
+  -webkit-mask-image: radial-gradient(
+    ellipse 65% 55% at 50% 0%,
+    black 30%,
+    transparent 100%
+  );
+}
+
+.demo-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 1px;
+  border-radius: 1px;
+  vertical-align: text-bottom;
+  background: var(--color-accent);
+  animation: caret-blink 1.05s steps(2, start) infinite;
+}
+
+@keyframes caret-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The expansion result pops in with opacity + scale around its left edge,
+   inside a fixed-height slot, so its arrival never moves anything. */
+.demo-result {
+  animation: demo-pop 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: left center;
+}
+
+@keyframes demo-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.faq-item {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.15rem 0;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--color-foreground);
+  transition: color 0.2s;
+}
+
+.faq-item summary:hover {
+  color: var(--color-accent-hover);
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item .faq-chev {
+  color: var(--color-muted);
+  transition: transform 0.2s;
+}
+
+.faq-item[open] summary .faq-chev {
+  transform: rotate(90deg);
+  color: var(--color-accent);
+}
+
+.faq-item p {
+  color: var(--color-secondary);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  padding-bottom: 1.15rem;
+  max-width: 62ch;
 }

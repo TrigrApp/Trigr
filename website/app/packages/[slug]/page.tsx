@@ -18,13 +18,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pkg = packages.find((p) => p.slug === slug);
   if (!pkg) return {};
   return {
-    title: `${pkg.name} - trigr Packages`,
+    title: pkg.name,
     description: pkg.description,
     openGraph: {
       title: pkg.name,
       description: pkg.description,
       url: `${siteUrl}/packages/${pkg.slug}`,
-      siteName: "trigr",
+      siteName: "Trigr",
       type: "website",
     },
     twitter: {

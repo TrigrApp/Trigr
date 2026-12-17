@@ -4,17 +4,9 @@ import Link from "next/link";
 import { packages } from "@/lib/packages";
 
 export const metadata: Metadata = {
-  title: "Packages - trigr",
+  title: "Packages",
   description:
-    "Browse and install pre-built trigger packages for trigr text expander.",
-  openGraph: {
-    title: "Packages - trigr",
-    description:
-      "Browse and install pre-built trigger packages for trigr text expander.",
-    url: "https://trigr.pancake.wtf/packages",
-    siteName: "trigr",
-    type: "website",
-  },
+    "Browse and install pre-built trigger packages for the Trigr text expander.",
 };
 
 const colors: Record<string, string> = {
@@ -61,7 +53,7 @@ export default function PackagesPage() {
               <Link
                 key={pkg.slug}
                 href={`/packages/${pkg.slug}`}
-                className="group rounded-xl border border-border bg-card/50 p-4 hover:border-accent/25 hover:bg-card transition-all duration-200"
+                className="group rounded-xl border border-border bg-card/50 p-4 hover:border-accent/25 hover:bg-card transition-colors duration-200"
               >
                 <div className="flex items-start gap-3">
                   <div className="size-10 rounded-lg bg-background/40 border border-border flex items-center justify-center shrink-0 overflow-hidden">

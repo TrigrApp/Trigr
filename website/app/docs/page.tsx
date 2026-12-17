@@ -4,19 +4,21 @@ import {
   BookOpen,
   BookMarked,
   Code,
-  Variable,
-  Package,
   Download,
-  Settings,
+  Package,
   Sparkles,
+  ScrollText,
+  Terminal,
+  Wand,
+  Variable,
   Zap,
 } from "lucide-react";
 import { docNav } from "@/lib/docs";
 
 export const metadata: Metadata = {
-  title: "Docs - trigr",
+  title: "Docs",
   description:
-    "Guides for triggers, Trill scripting, global variables, packages, and the 0.2 native rewrite.",
+    "Guides for triggers, Trill scripting, the Runner, rules, global variables, packages, and the 0.2 native rewrite.",
 };
 
 const iconMap: Record<string, typeof BookOpen> = {
@@ -25,10 +27,12 @@ const iconMap: Record<string, typeof BookOpen> = {
   triggers: BookOpen,
   "trill-scripting": Code,
   "trill-functions": BookMarked,
+  runner: Terminal,
   "global-variables": Variable,
+  rules: Wand,
   "export-import": Download,
   packages: Package,
-  customization: Settings,
+  customization: ScrollText,
 };
 
 export default function DocsPage() {
@@ -64,7 +68,7 @@ export default function DocsPage() {
                   </div>
                   <h2 className="font-semibold mb-1.5">{doc.title}</h2>
                   <p className="text-sm text-secondary leading-relaxed line-clamp-2">
-                    {doc.description || "Learn how to use trigr."}
+                    {doc.description || "Learn how to use Trigr."}
                   </p>
                 </Link>
               );

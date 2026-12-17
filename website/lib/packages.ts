@@ -28,7 +28,7 @@ export const packages: PackageItem[] = [
     icon: "calendar",
     color: "amber",
     triggers: 42,
-    author: "trigr",
+    author: "Trigr",
     triggersList: [
       {
         abbreviation: "today-short",
@@ -93,7 +93,7 @@ export const packages: PackageItem[] = [
     icon: "code",
     color: "blue",
     triggers: 95,
-    author: "trigr",
+    author: "Trigr",
     triggersList: [
       {
         abbreviation: "fn",
@@ -159,7 +159,7 @@ export const packages: PackageItem[] = [
     icon: "smile",
     color: "yellow",
     triggers: 320,
-    author: "trigr",
+    author: "Trigr",
     triggersList: [
       { abbreviation: ":skull:", replacement: "💀", description: "Skull" },
       { abbreviation: ":heart:", replacement: "❤️", description: "Red heart" },
@@ -192,7 +192,7 @@ export const packages: PackageItem[] = [
     icon: "dollar",
     color: "green",
     triggers: 68,
-    author: "trigr",
+    author: "Trigr",
     triggersList: [
       { abbreviation: "usd", replacement: "$", description: "US Dollar sign" },
       { abbreviation: "eur", replacement: "€", description: "Euro sign" },
@@ -229,7 +229,7 @@ export const packages: PackageItem[] = [
     icon: "text",
     color: "violet",
     triggers: 65,
-    author: "trigr",
+    author: "Trigr",
     triggersList: [
       {
         abbreviation: "lorem",
@@ -289,7 +289,7 @@ export const packages: PackageItem[] = [
     icon: "type",
     color: "pink",
     triggers: 140,
-    author: "trigr",
+    author: "Trigr",
     triggersList: [
       { abbreviation: "->", replacement: " → ", description: "Right arrow" },
       { abbreviation: "<-", replacement: " ← ", description: "Left arrow" },
@@ -339,7 +339,7 @@ export const packages: PackageItem[] = [
     icon: "ruler",
     color: "cyan",
     triggers: 120,
-    author: "trigr",
+    author: "Trigr",
     triggersList: [
       { abbreviation: "mm", replacement: "mm", description: "Millimeter" },
       { abbreviation: "kg", replacement: "kg", description: "Kilogram" },

@@ -86,7 +86,7 @@ export function DownloadButton() {
           href={release.url}
           download
           rel="noreferrer"
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-accent text-white text-sm font-medium hover:bg-accent-hover transition-all glow-accent-strong"
+          className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-accent text-white text-sm font-medium hover:bg-accent-hover transition-colors glow-accent-strong"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -105,7 +105,7 @@ export function DownloadButton() {
         </span>
       )}
       <p className="text-xs text-muted mt-1" aria-live="polite">
-        {release ? `trigr v${release.version} for Windows` : "\u00a0"}
+        {release ? `Trigr v${release.version} for Windows` : "\u00a0"}
       </p>
     </div>
   );

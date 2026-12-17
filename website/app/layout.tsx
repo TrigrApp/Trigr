@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import Script from "next/script";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Nav } from "@/components/Nav";
 import updates from "@/public/updates.json";
@@ -16,47 +15,55 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const title = "trigr: text expansion at your fingertips";
+const siteUrl = "https://trigr.pancake.wtf";
+const title = "Trigr: the native Windows text expander";
 const description =
-  "A native Windows text expander. Type a short trigger and trigr replaces it with full text anywhere you type, with Trill scripting for dynamic content. Free and open source.";
+  "Trigr is a native Windows text expander. Type a short trigger and the full text lands in any app. One exe, Trill scripting, signed updates, free and open source.";
 
 export const metadata: Metadata = {
-  title,
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: title,
+    template: "%s | Trigr",
+  },
   description,
-  metadataBase: new URL("https://trigr.pancake.wtf"),
+  applicationName: "Trigr",
+  authors: [{ name: "TrigrApp", url: "https://github.com/TrigrApp" }],
+  creator: "TrigrApp",
+  publisher: "TrigrApp",
+  category: "productivity",
+  keywords: [
+    "text expander",
+    "windows",
+    "trill",
+    "snippets",
+    "text expansion",
+    "productivity",
+    "Trigr",
+  ],
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
   openGraph: {
     title,
     description,
-    url: "https://trigr.pancake.wtf",
-    siteName: "trigr",
+    url: siteUrl,
+    siteName: "Trigr",
     locale: "en_US",
     type: "website",
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title,
     description,
-  },
-  robots: {
-    index: true,
-    follow: true,
-  },
-  keywords: [
-    "text expander",
-    "text expansion",
-    "auto expand",
-    "text shortcuts",
-    "productivity",
-    "typing assistant",
-    "Trill",
-    "trigr",
-    "desktop app",
-    "Windows",
-  ],
-  authors: [{ name: "Pancake" }],
-  creator: "Pancake",
-  other: {
-    "application-name": "trigr",
   },
 };
 
@@ -64,6 +71,8 @@ export const viewport: Viewport = {
   themeColor: "#8b5cf6",
   colorScheme: "dark",
 };
+
+const downloadUrl = updates.platforms["windows-x86_64"].url;
 
 export default function RootLayout({
   children,
@@ -73,28 +82,46 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <head>
-        <link rel="icon" type="image/svg+xml" href="/logo.svg" />
-        <Script
-          id="schema-org"
+        <script
           type="application/ld+json"
-          strategy="beforeInteractive"
-        >
-          {JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "SoftwareApplication",
-            name: "trigr",
-            applicationCategory: "ProductivityApplication",
-            operatingSystem: "Windows 10+",
-            description,
-            version: updates.version,
-            author: { "@type": "Person", name: "Pancake" },
-            offers: {
-              "@type": "Offer",
-              price: "0",
-              priceCurrency: "USD",
-            },
-          })}
-        </Script>
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+              {
+                "@type": "SoftwareApplication",
+                "@id": `${siteUrl}/#app`,
+                name: "Trigr",
+                applicationCategory: "UtilityApplication",
+                operatingSystem: "Windows 10+",
+                description,
+                version: updates.version,
+                url: siteUrl,
+                downloadUrl,
+                author: {
+                  "@type": "Organization",
+                  name: "TrigrApp",
+                  url: "https://github.com/TrigrApp",
+                },
+                offers: {
+                  "@type": "Offer",
+                  price: "0",
+                  priceCurrency: "USD",
+                },
+              },
+              {
+                "@type": "WebSite",
+                "@id": `${siteUrl}/#website`,
+                name: "Trigr",
+                url: siteUrl,
+                description,
+                inLanguage: "en-US",
+                publisher: { "@id": `${siteUrl}/#app` },
+              },
+            ],
+          }),
+        }}
+        />
       </head>
       <body className="bg-background text-foreground font-sans">
         <Nav />
@@ -113,17 +140,18 @@ function Footer() {
           <div>
             <div className="flex items-center gap-2 mb-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo.svg" alt="trigr logo" width={18} height={18} className="size-[18px]" />
-              <span className="text-sm font-semibold">trigr</span>
+              <img src="/logo.svg" alt="Trigr logo" width={18} height={18} className="size-[18px]" />
+              <span className="text-sm font-semibold">Trigr</span>
             </div>
             <p className="text-xs text-muted/60 leading-relaxed max-w-[180px]">
-              A native Windows text expander.
+              A native Windows text expander. Free and open source.
             </p>
           </div>
           <div>
             <h4 className="text-xs font-semibold text-foreground mb-3 uppercase tracking-wider">Product</h4>
             <div className="space-y-2">
               <Link href="/" className="block text-xs text-muted hover:text-foreground transition-colors">Home</Link>
+              <Link href="/#download" className="block text-xs text-muted hover:text-foreground transition-colors">Download</Link>
             </div>
           </div>
           <div>
@@ -137,6 +165,7 @@ function Footer() {
             <h4 className="text-xs font-semibold text-foreground mb-3 uppercase tracking-wider">Connect</h4>
             <div className="space-y-2">
               <Link href="https://github.com/TrigrApp" target="_blank" rel="noopener noreferrer" className="block text-xs text-muted hover:text-foreground transition-colors">GitHub</Link>
+              <Link href="https://github.com/TrigrApp/Trigr" target="_blank" rel="noopener noreferrer" className="block text-xs text-muted hover:text-foreground transition-colors">Source code</Link>
             </div>
           </div>
         </div>

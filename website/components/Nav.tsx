@@ -26,8 +26,8 @@ export function Nav() {
         <div className="flex items-center gap-8">
           <Link href="/" className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.svg" alt="trigr logo" width={20} height={20} className="size-5" />
-            <span className="text-sm font-semibold tracking-tight">trigr</span>
+            <img src="/logo.svg" alt="Trigr logo" width={20} height={20} className="size-5" />
+            <span className="text-sm font-semibold tracking-tight">Trigr</span>
           </Link>
           <div className="hidden sm:flex items-center gap-1">
             {navLinks.map((l) => (
@@ -46,7 +46,7 @@ export function Nav() {
             href="https://github.com/TrigrApp"
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-sm text-secondary hover:text-foreground hover:border-accent/25 transition-all"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-sm text-secondary hover:text-foreground hover:border-accent/25 transition-colors"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
@@ -77,7 +77,7 @@ export function Nav() {
       </div>
 
       <div
-        className={`fixed inset-0 top-14 z-40 sm:hidden transition-all duration-300 ease-in-out ${
+        className={`fixed inset-0 top-14 z-40 sm:hidden transition-[opacity,visibility] duration-300 ease-in-out ${
           isOpen ? "visible opacity-100" : "invisible opacity-0"
         }`}
       >
@@ -90,7 +90,7 @@ export function Nav() {
           onKeyDown={(e) => { if (e.key === "Escape") setIsOpen(false); }}
         />
         <div
-          className={`relative bg-background border-b border-border shadow-xl transition-all duration-300 ease-in-out ${
+          className={`relative bg-background border-b border-border shadow-xl transition-[transform,opacity] duration-300 ease-in-out ${
             isOpen ? "translate-y-0 opacity-100" : "-translate-y-3 opacity-0"
           }`}
         >
