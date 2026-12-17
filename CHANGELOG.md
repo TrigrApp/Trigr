@@ -7,6 +7,30 @@ everywhere by `python release/bump.py` (run it after every `--set`).
 
 ## [Unreleased]
 
+## [0.3.0] (2026-12-16, rules + launcher + trainer)
+
+### Added
+- **Rules** (`rules.json`): retroactive find and replace. Type a line, a trigger,
+  and the rewrite applies by selecting the real text in the target app and
+  pasting the replacement; the clipboard is restored right after. Scopes: this
+  line, the whole paragraph, the last N typed characters, all typed text.
+  Rules can fire without the ender.
+- Quick-pick launcher on a global hotkey (default Ctrl+Shift+Space, fallback
+  Ctrl+Shift+K), with fuzzy search and a Discord-style rebind.
+- Per-app quiet mode: the engine stays silent in listed apps.
+- **Trainer**: typing drills on your real triggers with streaks.
+- **Stats**: expansions, characters processed, a 14 day strip, top triggers
+  and top rules.
+- Image snippets: trigger expands into a clipboard image.
+- Progressive tab stops: `$1`, `$2` markers reveal one chunk per Tab.
+- Start Menu and Desktop shortcuts created from the app (Setup in Settings).
+- Live Trill syntax highlighting in the Runner and the docs.
+- In-app updater feed handling for the slim build.
+
+### Changed
+- Release binary shrunk from 21.7 MB to about 13.5 MB (size-optimal LTO).
+- The Windows build runs as a GUI program: no console window appears.
+
 ## [0.2.0] (2026-12-15, native rewrite)
 
 ### Added
