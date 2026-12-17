@@ -58,3 +58,43 @@ pub fn t_with(lang: &str, key: &str, params: &[(&str, &str)]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn locale_keys(json: &str) -> std::collections::BTreeSet<String> {
+        serde_json::from_str::<Value>(json)
+            .ok()
+            .and_then(|value| value.as_object().cloned())
+            .map(|obj| obj.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn en_and_fr_locales_share_the_same_keys() {
+        let en = locale_keys(EN_JSON);
+        let fr = locale_keys(FR_JSON);
+        assert!(!en.is_empty());
+        let fr_missing: Vec<_> = en.difference(&fr).collect();
+        let en_missing: Vec<_> = fr.difference(&en).collect();
+        assert!(
+            fr_missing.is_empty() && en_missing.is_empty(),
+            "fr missing {fr_missing:?}, en missing {en_missing:?}"
+        );
+    }
+
+    #[test]
+    fn interpolation_fills_every_named_param() {
+        let filled = t_with("en", "trainer.round", &[("n", "3"), ("total", "10")]);
+        assert_eq!(filled, "Round 3 of 10");
+        assert!(
+            t("en", "trainer.round").contains("{n}"),
+            "raw template keeps the n placeholder"
+        );
+        assert_eq!(
+            t_with("fr", "stats.days_hint", &[("n", "14")]),
+            "14 derniers jours"
+        );
+    }
+}

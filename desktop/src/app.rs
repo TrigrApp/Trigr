@@ -1,31 +1,41 @@
+use crate::launcher::{RecordOutcome, launcher_combo_chips};
 use crate::docs::{CODE_TEXT, DOC_SECTIONS, QUICK_EXAMPLES, trill_spans};
-use crate::i18n::t;
+use crate::i18n::{t, t_with};
+use crate::images::{copy_image_file, image_mime, save_image_bytes};
+use crate::integrate::{self, ShortcutSite};
+use crate::rules_view::RulesView;
 use crate::settings::AppSettings;
+use crate::stats_view::StatsView;
+use crate::tray;
+use crate::trainer_view::TrainerView;
 use crate::updater::{self, UPDATER_ENDPOINT};
 use crate::widgets::{
     anchor_tracker, btn_ghost, btn_ghost_ic, btn_pill_ic, btn_primary_ic, btn_secondary,
-    btn_secondary_ic, category_combo, code_badge, content_scroll, edit_shell, enter_row, fade_in,
-    field_help, field_label, fuzzy_search_categories, icon, icon_btn_svg, mix_over, on_accent,
-    page_root, parse_hex_color, popup_select, pulse, rotating_icon, search_shell, spinner, toggle,
-    AnchorTracker, CategorySuggestion, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY,
+    btn_secondary_ic, category_combo, circular_badge, code_badge, contain_scroll, content_scroll,
+    edit_shell, enter_row, fade_in, field_help, field_label, filter_app_rows, fuzzy_search_categories,
+    icon, icon_btn_svg, mix_over, on_accent, page_root, parse_hex_color, popup_select, pulse,
+    rotating_icon, search_shell, spinner, toggle, AnchorTracker, AppRow, app_picker, BadgeTone,
+    CategorySuggestion, SelectOption, BG_CARD, BG_HOVER, BG_INPUT, BG_PRIMARY,
     BG_SIDEBAR, BG_TERTIARY, BORDER, CODE_BG, CODE_FONT, DANGER, DANGER_MUTED, GAP_BLOCK,
     GAP_CONTROL, GAP_FIELD, GAP_HEADER, GAP_LIST, GAP_SECTION, LineEditor, PAD_CARD_X,
     PAD_CARD_Y, PAD_FORM, PAD_PANEL_X, PAD_PANEL_Y, RADIUS_LG, RADIUS_MD, RADIUS_PILL,
     RADIUS_SM, SPRING_MOVE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use gpui::{
-    actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, Animation, AnimationExt,
-    Context, ElementId, Entity, HighlightStyle, SharedString, SpringAnimation, StyledText, Window,
+    actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, Animation, AnimationExt, App,
+    Context, ElementId, Entity, HighlightStyle, Keystroke, MouseButton, SharedString,
+    SpringAnimation, StyledText, Window,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use trigr_engine::{
-    package::Package, script, Expander, GlobalVar, PackageManager, Trigger, TriggerManager,
-    TriggerVar,
+    package::Package, script, Expander, GlobalVar, PackageManager, RuleManager, Trigger,
+    TriggerManager, TriggerVar, list_running_apps,
 };
 
 actions!(runner, [RunScript]);
+actions!(trigr, [AddQuietApp, QuietPickClose, QuietPickConfirm]);
 
 const SIDEBAR_W: f32 = 220.0;
 const SIDEBAR_W_COLLAPSED: f32 = 64.0;
@@ -43,6 +53,9 @@ const SWATCHES: [u32; 10] = [
 pub enum View {
     Triggers,
     GlobalVars,
+    Rules,
+    Trainer,
+    Stats,
     ScriptLang,
     ScriptRunner,
     Packages,
@@ -64,16 +77,112 @@ struct Flash {
     at: Instant,
 }
 
+enum RecordResult {
+    Accept(u32),
+    Cancelled,
+    None,
+}
+
+struct HotkeyRecording {
+    _sub: gpui::Subscription,
+}
+
+struct HotkeyNotice {
+    text: String,
+    danger: bool,
+    at: Instant,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TriggerMode {
+    Text,
+    Script,
+    Image,
+}
+
 struct TriggerFormState {
     id: Option<String>,
     text: Entity<LineEditor>,
     replacement: Entity<LineEditor>,
     category: Entity<LineEditor>,
-    args_mode: bool,
+    mode: TriggerMode,
     vars: Vec<TriggerVar>,
     var_name: Entity<LineEditor>,
     var_script: Entity<LineEditor>,
+    image_path: Entity<LineEditor>,
+    mode_open: bool,
+    mode_anchor: AnchorTracker,
+    pending_image: Option<(Vec<u8>, &'static str)>,
+    image_message: Option<Result<String, String>>,
     preview: Option<Result<String, String>>,
+}
+
+fn mode_value(mode: TriggerMode) -> &'static str {
+    match mode {
+        TriggerMode::Text => "text",
+        TriggerMode::Script => "script",
+        TriggerMode::Image => "image",
+    }
+}
+
+fn mode_label_key(mode: TriggerMode) -> &'static str {
+    match mode {
+        TriggerMode::Text => "trigger.mode_text",
+        TriggerMode::Script => "trigger.mode_script",
+        TriggerMode::Image => "trigger.mode_image",
+    }
+}
+
+fn mode_of_trigger(t: &Trigger) -> TriggerMode {
+    if t.image
+        .as_ref()
+        .map(|path| !path.trim().is_empty())
+        .unwrap_or(false)
+    {
+        TriggerMode::Image
+    } else if t.args_mode {
+        TriggerMode::Script
+    } else {
+        TriggerMode::Text
+    }
+}
+
+fn mode_options(lang: &str) -> Vec<SelectOption> {
+    vec![
+        SelectOption {
+            value: "text".into(),
+            label: t(lang, "trigger.mode_text"),
+            icon: Some("Type"),
+            desc: Some(t(lang, "trigger.mode_text_desc")),
+        },
+        SelectOption {
+            value: "script".into(),
+            label: t(lang, "trigger.mode_script"),
+            icon: Some("Code"),
+            desc: Some(t(lang, "trigger.mode_script_desc")),
+        },
+        SelectOption {
+            value: "image".into(),
+            label: t(lang, "trigger.mode_image"),
+            icon: Some("Image"),
+            desc: Some(t(lang, "trigger.mode_image_desc")),
+        },
+    ]
+}
+
+fn form_image_message(form: &TriggerFormState, _lang: &str) -> Option<gpui::AnyElement> {
+    let message = form.image_message.as_ref()?;
+    let (text, color) = match message {
+        Ok(text) => (text.clone(), SUCCESS),
+        Err(text) => (text.clone(), DANGER),
+    };
+    Some(
+        div()
+            .text_xs()
+            .text_color(rgb(color))
+            .child(text)
+            .into_any_element(),
+    )
 }
 
 struct GVarFormState {
@@ -88,17 +197,22 @@ pub struct TrigrApp {
     package_mgr: PackageManager,
     expander: Arc<Expander>,
     settings: AppSettings,
+    shortcuts: integrate::IntegrationStatus,
     accent: u32,
     view: View,
     collapsed: bool,
     triggers: Vec<Trigger>,
     gvars: Vec<GlobalVar>,
+    rules_view: Entity<RulesView>,
+    trainer_view: Entity<TrainerView>,
+    stats_view: Entity<StatsView>,
     packages: Vec<Package>,
     installed: Vec<String>,
     pkg_flash: Option<(String, bool, Instant)>,
     collapsed_cats: HashSet<String>,
     search: Entity<LineEditor>,
     ender_edit: Entity<LineEditor>,
+    quiet_input: Entity<LineEditor>,
     trigger_form: Option<TriggerFormState>,
     gvar_form: Option<GVarFormState>,
     detail: Option<Package>,
@@ -118,6 +232,15 @@ pub struct TrigrApp {
     font_pick_anchor: AnchorTracker,
     lang_pick_anchor: AnchorTracker,
     cat_combo_anchor: AnchorTracker,
+    quiet_pick_open: bool,
+    quiet_pick_anchor: AnchorTracker,
+    quiet_pick_rows: Vec<AppRow>,
+    quiet_pick_hidden: usize,
+    quiet_pick_filter: Entity<LineEditor>,
+    quiet_pick_filter_focus: bool,
+    hotkey_focus: gpui::FocusHandle,
+    hotkey_rec: Option<HotkeyRecording>,
+    hotkey_notice: Option<HotkeyNotice>,
 }
 
 impl TrigrApp {
@@ -125,10 +248,38 @@ impl TrigrApp {
         cx: &mut Context<Self>,
         manager: TriggerManager,
         package_mgr: PackageManager,
+        rule_mgr: RuleManager,
         expander: Arc<Expander>,
         settings: AppSettings,
     ) -> Self {
         let lang = settings.language.clone();
+
+        let rules_view = cx.new(|_| {
+            RulesView::build(
+                rule_mgr,
+                Arc::clone(&expander),
+                &lang,
+                parse_hex_color(&settings.theme_color),
+                &settings.ender_char,
+            )
+        });
+
+        let trainer_view = cx.new(|cx| {
+            TrainerView::build(
+                manager.clone(),
+                &lang,
+                parse_hex_color(&settings.theme_color),
+                &settings.ender_char,
+                settings.best_streak,
+                cx,
+            )
+        });
+        let stats_view = cx.new(|_| {
+            StatsView::build(
+                &lang,
+                parse_hex_color(&settings.theme_color),
+            )
+        });
 
         let search = LineEditor::entity(
             false,
@@ -138,6 +289,14 @@ impl TrigrApp {
             cx,
         );
         let ender_edit = LineEditor::entity(false, &settings.ender_char.clone(), &settings.ender_char, 1, cx);
+        let quiet_input = LineEditor::entity(false, &t(&lang, "settings.quiet_placeholder"), "", 1, cx);
+        let quiet_pick_filter = LineEditor::entity(
+            false,
+            &t(&lang, "settings.quiet_pick_search"),
+            "",
+            1,
+            cx,
+        );
         let code = LineEditor::entity(true, "", "", 6, cx);
         // Script Runner's code input is the only Trill-highlighted editor;
         // trigger-form and other fields stay plain.
@@ -149,17 +308,22 @@ impl TrigrApp {
             package_mgr,
             expander,
             settings: settings.clone(),
+            shortcuts: integrate::current_status(),
             accent: parse_hex_color(&settings.theme_color),
             view: View::Triggers,
             collapsed: false,
             triggers: vec![],
             gvars: vec![],
+            rules_view,
+            trainer_view,
+            stats_view,
             packages: vec![],
             installed: vec![],
             pkg_flash: None,
             collapsed_cats: HashSet::new(),
             search,
             ender_edit,
+            quiet_input,
             trigger_form: None,
             gvar_form: None,
             detail: None,
@@ -179,13 +343,156 @@ impl TrigrApp {
             font_pick_anchor: anchor_tracker(),
             lang_pick_anchor: anchor_tracker(),
             cat_combo_anchor: anchor_tracker(),
+            quiet_pick_open: false,
+            quiet_pick_anchor: anchor_tracker(),
+            quiet_pick_rows: vec![],
+            quiet_pick_hidden: 0,
+            quiet_pick_filter,
+            quiet_pick_filter_focus: false,
+            hotkey_focus: cx.focus_handle(),
+            hotkey_rec: None,
+            hotkey_notice: None,
         };
         app.reload_data();
 
         cx.observe(&app.search, |_, _, cx| cx.notify()).detach();
         cx.observe(&app.ender_edit, |this, e, cx| this.on_ender_change(&e, cx))
             .detach();
+        cx.observe(&app.quiet_pick_filter, |_, _, cx| cx.notify())
+            .detach();
         app
+    }
+
+    pub fn accent(&self) -> u32 {
+        self.accent
+    }
+
+    fn start_hotkey_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hotkey_rec.is_some() {
+            return;
+        }
+        window.focus(&self.hotkey_focus, cx);
+        self.hotkey_notice = None;
+        let entity = cx.entity();
+        let entity_id = entity.entity_id();
+        let expander = Arc::clone(&self.expander);
+        let sub = cx.intercept_keystrokes(move |event, window, app| {
+            let stroke = event.keystroke.clone();
+            match entity
+                .update(app, |this, app| this.record_keystroke(&stroke, entity_id, app))
+            {
+                RecordResult::Accept(packed) => {
+                    window.blur(app);
+                    let expander = expander.clone();
+                    let task = app
+                        .background_executor()
+                        .spawn(async move { expander.try_set_launcher_combo(packed) });
+                    let entity = entity.clone();
+                    app.spawn(async move |cx| {
+                        let res = task.await;
+                        entity.update(cx, |this, cx| this.finish_hotkey_swap(packed, res, cx));
+                    })
+                    .detach();
+                }
+                RecordResult::Cancelled => {
+                    window.blur(app);
+                }
+                RecordResult::None => {}
+            }
+            app.notify(entity_id);
+            app.stop_propagation();
+        });
+        self.hotkey_rec = Some(HotkeyRecording { _sub: sub });
+        cx.notify();
+    }
+
+    fn record_keystroke(
+        &mut self,
+        stroke: &Keystroke,
+        entity_id: gpui::EntityId,
+        cx: &mut App,
+    ) -> RecordResult {
+        if self.hotkey_rec.is_none() {
+            return RecordResult::None;
+        }
+        let modifiers = &stroke.modifiers;
+        match crate::launcher::record_outcome(
+            modifiers.control,
+            modifiers.alt,
+            modifiers.shift,
+            modifiers.platform,
+            &stroke.key,
+        ) {
+            RecordOutcome::Cancelled => {
+                self.hotkey_rec = None;
+                cx.notify(entity_id);
+                RecordResult::Cancelled
+            }
+            RecordOutcome::Ignored => RecordResult::None,
+            RecordOutcome::Combo(packed) => {
+                self.hotkey_rec = None;
+                cx.notify(entity_id);
+                RecordResult::Accept(packed)
+            }
+        }
+    }
+
+    fn finish_hotkey_swap(&mut self, packed: u32, res: Option<bool>, cx: &mut Context<Self>) {
+        let lang = self.settings.language.clone();
+        match res {
+            Some(true) => {
+                let label = trigr_engine::launcher::launcher_combo_label(packed);
+                if !label.is_empty() {
+                    self.settings.launcher_hotkey = label.clone();
+                    self.settings.save();
+                }
+                self.hotkey_notice = None;
+                self.flash(
+                    t_with(&lang, "settings.launcher_registered", &[("combo", &label)]),
+                    cx,
+                );
+            }
+            Some(false) => {
+                self.hotkey_notice = Some(HotkeyNotice {
+                    text: t(&lang, "settings.launcher_taken"),
+                    danger: true,
+                    at: Instant::now(),
+                });
+                cx.notify();
+            }
+            None => {
+                self.hotkey_notice = Some(HotkeyNotice {
+                    text: t(&lang, "settings.launcher_regfail"),
+                    danger: true,
+                    at: Instant::now(),
+                });
+                cx.notify();
+            }
+        }
+        if self.hotkey_notice.is_some() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(4200))
+                    .await;
+                this.update(cx, |this, cx| {
+                    if let Some(notice) = this.hotkey_notice.as_ref()
+                        && notice.at.elapsed() > Duration::from_millis(4000)
+                    {
+                        this.hotkey_notice = None;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    fn cancel_hotkey_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hotkey_rec.take().is_some() {
+            window.blur(cx);
+            cx.notify();
+        }
     }
 
 
@@ -204,12 +511,35 @@ impl TrigrApp {
 
     fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
         self.view = view;
+        self.refresh_shortcuts(cx);
         self.trigger_form = None;
         self.gvar_form = None;
+        if view == View::Rules {
+            self.rules_view.update(cx, |v, _| {
+                v.sync_view(&self.settings.language, self.accent, &self.settings.ender_char)
+            });
+        }
+        if view == View::Trainer {
+            self.trainer_view.update(cx, |v, _| {
+                v.sync_view(&self.settings.language, self.accent, &self.settings.ender_char)
+            });
+        }
+        if view == View::Stats {
+            let names = self.stats_names(cx);
+            self.stats_view.update(cx, |v, _| {
+                v.refresh(&self.settings.language, self.accent, names)
+            });
+        }
         self.show_help = false;
         self.cat_pick_open = false;
         self.lang_pick_open = false;
         self.font_pick_open = false;
+        if self.quiet_pick_open {
+            self.quiet_pick_open = false;
+            self.quiet_pick_filter_focus = false;
+            self.quiet_pick_anchor = anchor_tracker();
+            self.reset_quiet_filter(cx);
+        }
         if view != View::PackageDetail {
             self.detail = None;
         }
@@ -218,6 +548,28 @@ impl TrigrApp {
             cx.notify();
         });
         cx.notify();
+    }
+
+    fn stats_names(&self, cx: &Context<Self>) -> HashMap<String, String> {
+        let mut names = HashMap::new();
+        for trigger in self.manager.get_triggers() {
+            names.insert(
+                format!("t:{}", trigger.id),
+                trigger.trigger_text.clone(),
+            );
+        }
+        for package in self.package_mgr.get_available_packages() {
+            for trigger in &package.triggers {
+                names.insert(
+                    format!("t:{}", trigger.id),
+                    trigger.trigger_text.clone(),
+                );
+            }
+        }
+        for rule in self.rules_view.read(cx).rules_list() {
+            names.insert(format!("r:{}", rule.id), rule.name.clone());
+        }
+        names
     }
 
     fn flash(&mut self, msg: String, cx: &mut Context<Self>) {
@@ -249,6 +601,12 @@ impl TrigrApp {
             self.check_updates(cx);
         }
 
+        if self.quiet_pick_filter_focus && self.quiet_pick_open && self.view == View::Settings {
+            self.quiet_pick_filter_focus = false;
+            let fh = self.quiet_pick_filter.read(cx).handle();
+            window.focus(&fh, cx);
+        }
+
         let sidebar = self.render_sidebar(window, cx);
         let content = self.render_content(window, cx);
 
@@ -258,6 +616,11 @@ impl TrigrApp {
             .size_full()
             .bg(rgb(BG_PRIMARY))
             .text_color(rgb(TEXT_PRIMARY))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                if this.hotkey_rec.is_some() {
+                    this.cancel_hotkey_record(window, cx);
+                }
+            }))
             .child(sidebar)
             .child(content)
     }
@@ -313,16 +676,14 @@ impl TrigrApp {
                     .child(label),
             );
             if let Some(n) = badge {
+                let tone = if active {
+                    crate::widgets::BadgeTone::Accent
+                } else {
+                    crate::widgets::BadgeTone::Muted
+                };
                 item = item.child(
-                    div()
-                        .pl(px(6.))
-                        .pr(px(9.))
-                        .rounded(RADIUS_PILL)
-                        .text_xs()
-                        .bg(rgb(if active { mix_over(accent, 0.3, BG_SIDEBAR) } else { BG_TERTIARY }))
-                        .text_color(rgb(if active { accent } else { TEXT_MUTED }))
-                        .with_animation("bdg", fade_in(150), |el, delta| el.opacity(delta))
-                        .child(n.to_string()),
+                    circular_badge(n, tone, accent)
+                        .with_animation("bdg", fade_in(150), |el, delta| el.opacity(delta)),
                 );
             }
         }
@@ -359,6 +720,33 @@ impl TrigrApp {
             self.view == View::GlobalVars,
             Some(self.gvars.len()),
             View::GlobalVars,
+        );
+        let nav_rules = self.nav_item(
+            cx,
+            "nav-rules",
+            "Wand2",
+            t(&lang, "sidebar.rules"),
+            self.view == View::Rules,
+            Some(self.rules_view.read(cx).rules_count()),
+            View::Rules,
+        );
+        let nav_trainer = self.nav_item(
+            cx,
+            "nav-trainer",
+            "Target",
+            t(&lang, "sidebar.trainer"),
+            self.view == View::Trainer,
+            None,
+            View::Trainer,
+        );
+        let nav_stats = self.nav_item(
+            cx,
+            "nav-stats",
+            "BarChart3",
+            t(&lang, "sidebar.stats"),
+            self.view == View::Stats,
+            None,
+            View::Stats,
         );
         let nav_docs = self.nav_item(cx, "nav-docs", "BookOpen", t(&lang, "sidebar.script"), self.view == View::ScriptLang, None, View::ScriptLang);
         let nav_runner = self.nav_item(cx, "nav-runner", "Terminal", t(&lang, "sidebar.scriptrunner"), self.view == View::ScriptRunner, None, View::ScriptRunner);
@@ -461,6 +849,9 @@ impl TrigrApp {
                     .px(px(8.))
                     .child(nav_trigger)
                     .child(nav_vars)
+                    .child(nav_rules)
+                    .child(nav_trainer)
+                    .child(nav_stats)
                     .child(nav_docs)
                     .child(nav_runner)
                     .child(nav_pkgs)
@@ -585,6 +976,9 @@ impl TrigrApp {
         let inner = match self.view {
             View::Triggers => self.view_triggers(window, cx).into_any_element(),
             View::GlobalVars => self.view_global_vars(window, cx).into_any_element(),
+            View::Rules => self.rules_view.clone().into_any_element(),
+            View::Trainer => self.trainer_view.clone().into_any_element(),
+            View::Stats => self.stats_view.clone().into_any_element(),
             View::ScriptLang => self.view_script_lang(window, cx).into_any_element(),
             View::ScriptRunner => self.view_runner(window, cx).into_any_element(),
             View::Packages => self.view_packages(window, cx).into_any_element(),
@@ -869,16 +1263,7 @@ impl TrigrApp {
                             ),
                         ))
                         .child(div().child(cat.clone()))
-                        .child(
-                            div()
-                                .pl(px(6.))
-                                .pr(px(9.))
-                                .rounded(RADIUS_PILL)
-                                .text_xs()
-                                .bg(rgb(BG_TERTIARY))
-                                .text_color(rgb(TEXT_MUTED))
-                                .child(items.len().to_string()),
-                        )
+                        .child(circular_badge(items.len(), BadgeTone::Muted, accent))
                         .on_click(cx.listener({
                             let cat = cat.clone();
                             move |this, _, _, cx| {
@@ -910,7 +1295,7 @@ impl TrigrApp {
     fn trigger_card(&self, t: &Trigger, idx: usize, cx: &Context<Self>) -> impl IntoElement {
         let accent = self.accent;
         let id = t.id.clone();
-        let args_badge = if t.args_mode {
+        let args_badge = if t.args_mode && t.image.is_none() {
             Some(
                 div()
                     .flex()
@@ -932,6 +1317,46 @@ impl TrigrApp {
             None
         };
 
+        let image_source = t
+            .image
+            .as_ref()
+            .map(|path| path.trim().to_string())
+            .filter(|path| !path.is_empty());
+        let image_chip_label = crate::i18n::t(&self.settings.language, "trigger.image_chip");
+        let image_badge = image_source.as_ref().map(|_| {
+            div()
+                .flex()
+                .flex_row()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(4.))
+                .pl(px(6.))
+                .pr(px(9.))
+                .py(px(1.))
+                .rounded(RADIUS_PILL)
+                .text_xs()
+                .text_color(rgb(accent))
+                .bg(rgb(mix_over(accent, 0.15, BG_CARD)))
+                .child(icon("Image", 12, accent))
+                .child(image_chip_label)
+        });
+        let image_preview = image_source
+            .as_ref()
+            .and_then(|path| {
+                let file = std::path::PathBuf::from(path);
+                file.is_file().then_some(file)
+            })
+            .map(|file| {
+                div()
+                    .flex_shrink_0()
+                    .w(px(24.))
+                    .h(px(24.))
+                    .rounded(RADIUS_SM)
+                    .overflow_hidden()
+                    .child(img(file).size(px(24.)))
+                    .into_any_element()
+            });
+
         let card = self
             .card_base()
             .opacity(if t.enabled { 1.0 } else { 0.45 })
@@ -949,8 +1374,10 @@ impl TrigrApp {
                             .flex_row()
                             .items_center()
                             .gap(px(6.))
+                            .min_w_0()
                             .child(code_badge(t.trigger_text.clone(), accent))
-                            .children(args_badge),
+                            .children(args_badge)
+                            .children(image_badge),
                     )
                     .child(div().flex_1())
                     .child(toggle(SharedString::from(format!("tg-{}", id)), t.enabled, accent).on_click(
@@ -982,13 +1409,21 @@ impl TrigrApp {
                     .items_center()
                     .gap(px(6.))
                     .mt(px(6.))
+                    .min_w_0()
                     .child(icon("ArrowRight", 12, TEXT_MUTED))
+                    .children(image_preview)
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_sm()
                             .text_color(rgb(TEXT_SECONDARY))
                             .truncate()
-                            .child(t.replacement.clone()),
+                            .child(
+                                image_source
+                                    .clone()
+                                    .unwrap_or_else(|| t.replacement.clone()),
+                            ),
                     ),
             );
         enter_row(card, idx, ElementId::NamedInteger("trow".into(), idx as u64))
@@ -997,30 +1432,50 @@ impl TrigrApp {
 
     fn open_trigger_form(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let tr = id.as_ref().and_then(|id| self.triggers.iter().find(|t| &t.id == id));
-        let (text, replacement, category, args_mode, vars) = match tr {
+        let (text, replacement, category, mode, vars, image_path_value) = match tr {
             Some(t) => (
                 t.trigger_text.clone(),
                 t.replacement.clone(),
                 t.category.clone(),
-                t.args_mode,
+                mode_of_trigger(t),
                 t.vars.clone(),
+                t.image.clone().unwrap_or_default(),
             ),
-            None => (String::new(), String::new(), String::new(), false, vec![]),
+            None => (
+                String::new(),
+                String::new(),
+                String::new(),
+                TriggerMode::Text,
+                vec![],
+                String::new(),
+            ),
         };
         let trigger_text = LineEditor::entity(false, "e.g. ;email", &text, 1, cx);
         let replacement_ed = LineEditor::entity(true, "Use {{expression}} for inline Trill", &replacement, 3, cx);
         let category_ed = LineEditor::entity(false, "e.g. work, email", &category, 1, cx);
         let var_name = LineEditor::entity(false, "name", "", 1, cx);
         let var_script = LineEditor::entity(false, "e.g. date('%Y-%m-%d')", "", 1, cx);
+        let image_path_ed = LineEditor::entity(
+            false,
+            r"C:\path\to\image.png",
+            &image_path_value,
+            1,
+            cx,
+        );
         self.trigger_form = Some(TriggerFormState {
             id,
             text: trigger_text.clone(),
             replacement: replacement_ed,
             category: category_ed.clone(),
-            args_mode,
+            mode,
             vars,
             var_name,
             var_script,
+            image_path: image_path_ed,
+            mode_open: false,
+            mode_anchor: anchor_tracker(),
+            pending_image: None,
+            image_message: None,
             preview: None,
         });
         cx.observe(&category_ed, |_, _, cx| cx.notify()).detach();
@@ -1152,10 +1607,83 @@ impl TrigrApp {
                     .flex_col()
                     .gap(GAP_FIELD)
                     .mt(GAP_BLOCK)
-                    .child(field_label(&lang, "trigger.replacement", "Code"))
-                    .child(edit_shell(cx, form.replacement.clone(), repl_focused, accent, "tform-repl"))
-                    .children(field_help(&lang, "trigger.help.replacement")),
+                    .child(field_label(&lang, "trigger.mode", "Code"))
+                    .child(popup_select(
+                        "mode-pick",
+                        t(&lang, mode_label_key(form.mode)),
+                        None,
+                        mode_options(&lang),
+                        mode_value(form.mode),
+                        form.mode_open,
+                        px(160.),
+                        &form.mode_anchor,
+                        accent,
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            if let Some(f) = this.trigger_form.as_mut() {
+                                if !f.mode_open {
+                                    f.mode_open = true;
+                                    cx.notify();
+                                }
+                            }
+                        },
+                        |this: &mut Self, picked: &SelectOption, _w: &mut Window, cx: &mut Context<Self>| {
+                            if let Some(f) = this.trigger_form.as_mut() {
+                                f.mode = match picked.value.as_ref() {
+                                    "script" => TriggerMode::Script,
+                                    "image" => TriggerMode::Image,
+                                    _ => TriggerMode::Text,
+                                };
+                                f.mode_open = false;
+                                f.image_message = None;
+                            }
+                            cx.notify();
+                        },
+                        |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                            if let Some(f) = this.trigger_form.as_mut() {
+                                f.mode_open = false;
+                            }
+                            cx.notify();
+                        },
+                        cx,
+                    )),
             )
+            .when(form.mode != TriggerMode::Image, |section| {
+                section.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(GAP_FIELD)
+                        .mt(GAP_BLOCK)
+                        .child(field_label(&lang, "trigger.replacement", "Code"))
+                        .child(edit_shell(cx, form.replacement.clone(), repl_focused, accent, "tform-repl"))
+                        .children(field_help(&lang, "trigger.help.replacement"))
+                        .children(field_help(&lang, "trigger.help.stops"))
+                        .children(field_help(&lang, "trigger.help.stops_end")),
+                )
+            })
+            .when(form.mode == TriggerMode::Image, |section| {
+                section.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(GAP_FIELD)
+                        .mt(GAP_BLOCK)
+                        .child(field_label(&lang, "trigger.image_path", "Image"))
+                        .child(
+                            btn_secondary_ic(
+                                "btn-clip-image",
+                                &t(&lang, "trigger.image_use_clipboard"),
+                                "Copy",
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.capture_clipboard_image(cx)
+                            })),
+                        )
+                        .children(form_image_message(form, &lang))
+                        .child(edit_shell(cx, form.image_path.clone(), false, accent, "tform-image"))
+                        .children(field_help(&lang, "trigger.image_help")),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -1245,26 +1773,6 @@ impl TrigrApp {
                     .child(
                         div()
                             .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(10.))
-                            .child(
-                                toggle(
-                                    "args-toggle",
-                                    form.args_mode,
-                                    accent,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(f) = this.trigger_form.as_mut() {
-                                        f.args_mode = !f.args_mode;
-                                        cx.notify();
-                                    }
-                                })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
                             .flex_col()
                             .flex_1()
                             .min_w_0()
@@ -1277,27 +1785,39 @@ impl TrigrApp {
                                     .child(
                                         div()
                                             .text_sm()
-                                            .child(t(&lang, "trigger.args_mode")),
+                                            .child(t(
+                                                &lang,
+                                                mode_label_key(form.mode),
+                                            )),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
                                             .text_color(rgb(TEXT_MUTED))
-                                            .child(t(&lang, "trigger.args_desc")),
+                                            .child(t(
+                                                &lang,
+                                                match form.mode {
+                                                    TriggerMode::Text => "trigger.mode_text_desc",
+                                                    TriggerMode::Script => "trigger.mode_script_desc",
+                                                    TriggerMode::Image => "trigger.mode_image_desc",
+                                                },
+                                            )),
                                     )
-                                    .when(form.args_mode, |el| {
+                                    .when(form.mode == TriggerMode::Script, |el| {
                                         el.child(
                                             div()
                                                 .text_xs()
                                                 .text_color(rgb(mix_over(accent, 0.65, TEXT_PRIMARY)))
-                                                .child(crate::i18n::t_with(
+                                                .child(t_with(
                                                     &lang,
                                                     "trigger.args_hint",
                                                     &[("ender", &self.settings.ender_char)],
                                                 )),
                                         )
                                     })
-                                    .children(field_help(&lang, "trigger.args_help")),
+                                    .when(form.mode == TriggerMode::Script, |el| {
+                                        el.children(field_help(&lang, "trigger.args_help"))
+                                    }),
                             ),
                     )
                     .child(
@@ -1306,10 +1826,12 @@ impl TrigrApp {
                             .flex_row()
                             .items_center()
                             .gap(px(8.))
-                            .child(
-                                btn_secondary_ic("form-preview", &t(&lang, "trigger.preview"), "Eye")
-                                    .on_click(cx.listener(|this, _, _, cx| this.preview_trigger_form(cx))),
-                            )
+                            .when(form.mode != TriggerMode::Image, |row| {
+                                row.child(
+                                    btn_secondary_ic("form-preview", &t(&lang, "trigger.preview"), "Eye")
+                                        .on_click(cx.listener(|this, _, _, cx| this.preview_trigger_form(cx))),
+                                )
+                            })
                             .child(
                                 btn_primary_ic("form-save", &save_label, "Check", accent).on_click(cx.listener(
                                     |this, _, _, cx| this.save_trigger_form(cx),
@@ -2235,7 +2757,7 @@ impl TrigrApp {
                                 13,
                                 color,
                             ))
-                            .child(
+                            .child(contain_scroll(
                                 div()
                                     .id("run-out-text")
                                     .flex_1()
@@ -2245,7 +2767,7 @@ impl TrigrApp {
                                     .text_sm()
                                     .text_color(rgb(color))
                                     .child(body_text),
-                            ),
+                            )),
                     ),
             );
         }
@@ -2286,16 +2808,7 @@ impl TrigrApp {
                             .child(icon("Clock", 12, TEXT_MUTED))
                             .child(div().text_sm().child("Recent Scripts")),
                     )
-                    .child(
-                        div()
-                            .pl(px(6.))
-                            .pr(px(9.))
-                            .rounded(RADIUS_PILL)
-                            .text_xs()
-                            .bg(rgb(BG_TERTIARY))
-                            .text_color(rgb(TEXT_MUTED))
-                            .child(self.recents.len().to_string()),
-                    )
+                    .child(circular_badge(self.recents.len(), BadgeTone::Muted, accent))
                     .child(div().flex_1())
                     .child(
                         btn_ghost("recents-clear", "Clear all").on_click(cx.listener(
@@ -2412,6 +2925,14 @@ impl TrigrApp {
         }
 
         let mut body = div().flex().flex_col();
+
+        body = body
+            .children(self.setup_banner(&lang, accent, cx))
+            .child(
+                settings_card(&t(&lang, "settings.setup"))
+                    .child(self.shortcut_row(ShortcutSite::StartMenu, &lang, accent, cx))
+                    .child(self.shortcut_row(ShortcutSite::Desktop, &lang, accent, cx)),
+            );
 
         let mut swatches = div().flex().flex_row().items_center().gap(px(6.)).flex_wrap();
         for c in SWATCHES {
@@ -2573,6 +3094,277 @@ impl TrigrApp {
                 )),
         );
 
+        let launcher_combo = self.expander.launcher_hotkey();
+        let launcher_control = if self.hotkey_rec.is_some() {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .w(px(8.))
+                        .h(px(8.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(rgb(DANGER))
+                        .with_animation("hotkey-rec-dot", pulse(1100), |el, delta| {
+                            el.opacity(delta)
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(div().text_sm().child(t(&lang, "settings.launcher_recording")))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(TEXT_MUTED))
+                                .child(t(&lang, "settings.launcher_recording_hint")),
+                        ),
+                )
+        } else {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    toggle("launcher-toggle", self.settings.launcher_enabled, accent).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.set_launcher_on(!this.settings.launcher_enabled, cx)
+                        }),
+                    ),
+                )
+                .children(if launcher_combo.is_empty() {
+                    Some(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(TEXT_MUTED))
+                            .child(t(&lang, "settings.launcher_combo_none")),
+                    )
+                } else {
+                    Some(kbd_chips(&launcher_combo_chips(&lang, &launcher_combo)))
+                })
+                .child(
+                    btn_secondary_ic(
+                        "launcher-hotkey-change",
+                        &t(&lang, "settings.launcher_hotkey_change"),
+                        "Keyboard",
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_hotkey_record(window, cx)
+                    })),
+                )
+        };
+        let mut launcher_card = settings_card(&t(&lang, "settings.launcher")).child(settings_row(
+            t(&lang, "settings.launcher"),
+            t(&lang, "settings.launcher_desc"),
+            Some(t(&lang, "settings.launcher_help")),
+            launcher_control,
+        ));
+        if let Some(notice) = self
+            .hotkey_notice
+            .as_ref()
+            .filter(|n| n.at.elapsed() <= Duration::from_millis(4000))
+        {
+            launcher_card = launcher_card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .py(px(8.))
+                    .child(
+                        div()
+                            .px(px(10.))
+                            .py(px(6.))
+                            .rounded(RADIUS_SM)
+                            .text_sm()
+                            .bg(rgb(if notice.danger {
+                                DANGER_MUTED
+                            } else {
+                                mix_over(accent, 0.14, BG_CARD)
+                            }))
+                            .text_color(rgb(if notice.danger { DANGER } else { accent }))
+                            .child(notice.text.clone()),
+                    ),
+            );
+        }
+        body = body.child(launcher_card);
+
+        let quiet_focused = self.quiet_input.read(cx).is_focused(window);
+        let quiet_toggle = toggle("quiet-toggle", self.settings.quiet_enabled, accent).on_click(
+            cx.listener(|this, _, _, cx| {
+                this.set_quiet_enabled(!this.settings.quiet_enabled, cx)
+            }),
+        );
+        let quiet_card = settings_card(&t(&lang, "settings.quiet_apps")).child(settings_row(
+            t(&lang, "settings.quiet_enable"),
+            t(&lang, "settings.quiet_enable_desc"),
+            Some(t(&lang, "settings.quiet_apps_help")),
+            quiet_toggle,
+        ));
+
+        let mut quiet_rows = div().flex().flex_col().gap(px(2.)).w_full().min_w_0();
+        if self.settings.quiet_apps.is_empty() {
+            quiet_rows = quiet_rows.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(TEXT_MUTED))
+                    .py(px(6.))
+                    .child(t(&lang, "settings.quiet_empty")),
+            );
+        } else {
+            let icons_dir = crate::app_icons::icons_dir();
+            for (i, exe) in self.settings.quiet_apps.iter().enumerate() {
+                let icon_path = icons_dir
+                    .as_ref()
+                    .and_then(|dir| crate::app_icons::cached_icon_path(dir, exe));
+                let mut row = div()
+                    .id(SharedString::from(format!("quiet-row-{i}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(9.))
+                    .px(px(10.))
+                    .py(px(5.))
+                    .rounded(RADIUS_SM)
+                    .bg(rgb(BG_INPUT))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .hover(|style| style.bg(rgb(BG_HOVER)))
+                    .min_w_0();
+                row = match icon_path {
+                    Some(path) => row.child(
+                        img(path)
+                            .size(px(16.))
+                            .flex_shrink_0()
+                            .rounded(px(3.)),
+                    ),
+                    None => row.child(icon("Terminal", 14, TEXT_MUTED)),
+                };
+                quiet_rows = quiet_rows.child(
+                    row.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .truncate()
+                            .child(exe.clone()),
+                    )
+                    .child(
+                        icon_btn_svg(
+                            SharedString::from(format!("quiet-del-{i}")),
+                            "X",
+                            DANGER,
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.remove_quiet_app(i, cx)
+                        })),
+                    ),
+                );
+            }
+        }
+
+        let quiet_filter_focused = self.quiet_pick_filter.read(cx).is_focused(window);
+        let quiet_filter_text = self.quiet_pick_filter.read(cx).text().trim().to_string();
+        let quiet_filtered = filter_app_rows(&self.quiet_pick_rows, &quiet_filter_text);
+        let hidden_note = if self.quiet_pick_hidden > 0 {
+            Some(t_with(
+                &lang,
+                "settings.quiet_pick_hidden",
+                &[("n", &self.quiet_pick_hidden.to_string())],
+            ))
+        } else {
+            None
+        };
+        let filter_note = if self.quiet_pick_rows.is_empty() {
+            t(&lang, "settings.quiet_pick_none")
+        } else {
+            t(&lang, "settings.quiet_pick_filter_none")
+        };
+
+        let quiet_card = quiet_card.child(
+            div()
+                .key_context("QuietPick")
+                .on_action(cx.listener(Self::on_quiet_pick_close))
+                .on_action(cx.listener(Self::confirm_quiet_pick))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(GAP_CONTROL)
+                        .w_full()
+                        .min_w_0()
+                        .py(GAP_BLOCK)
+                        .key_context("QuietInput")
+                        .on_action(cx.listener(Self::add_quiet_from_input))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(GAP_CONTROL)
+                                .child(app_picker(
+                                    "quiet-app-pick",
+                                    t(&lang, "settings.quiet_pick"),
+                                    quiet_filtered,
+                                    &self.quiet_pick_filter,
+                                    quiet_filter_focused,
+                                    self.quiet_pick_open,
+                                    &self.quiet_pick_anchor,
+                                    accent,
+                                    hidden_note,
+                                    filter_note,
+                                    |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                                        this.toggle_quiet_picker(cx);
+                                    },
+                                    |this: &mut Self, row: &AppRow, _w: &mut Window, cx: &mut Context<Self>| {
+                                        this.pick_quiet_app(&row.exe, cx);
+                                    },
+                                    |this: &mut Self, _w: &mut Window, cx: &mut Context<Self>| {
+                                        this.quiet_pick_open = false;
+                                        this.quiet_pick_filter_focus = false;
+                                        this.quiet_pick_anchor = anchor_tracker();
+                                        this.reset_quiet_filter(cx);
+                                        cx.notify();
+                                    },
+                                    cx,
+                                ))
+                                .child(
+                                    edit_shell(
+                                        cx,
+                                        self.quiet_input.clone(),
+                                        quiet_focused,
+                                        accent,
+                                        "quiet-input-shell",
+                                    )
+                                    .map_element(|el| el.flex_1().min_w_0()),
+                                )
+                                .child(
+                                    icon_btn_svg("quiet-add", "Plus", TEXT_SECONDARY, false)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.add_quiet_from_input_box(cx)
+                                        })),
+                                ),
+                        )
+                        .child(
+                            content_scroll("quiet-list")
+                                .rounded(RADIUS_MD)
+                                .bg(rgb(BG_TERTIARY))
+                                .p(px(6.))
+                                .w_full()
+                                .min_w_0()
+                                .max_h(px(190.))
+                                .child(quiet_rows),
+                        ),
+                ),
+        );
+        body = body.child(quiet_card);
+
         let upd_widget: gpui::AnyElement = match &self.upd {
             UpdateState::Idle => btn_secondary_ic("upd-check", &t(&lang, "settings.check"), "RefreshCw")
                 .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx)))
@@ -2719,6 +3511,372 @@ impl TrigrApp {
     }
 
 
+    pub(crate) fn language(&self) -> &str {
+        &self.settings.language
+    }
+
+    pub(crate) fn refresh_shortcuts(&mut self, cx: &mut Context<Self>) {
+        self.shortcuts = integrate::current_status();
+        tray::sync_start_menu_item(self.shortcuts.start_menu);
+        cx.notify();
+    }
+
+    fn set_shortcut(&mut self, site: ShortcutSite, want_present: bool, cx: &mut Context<Self>) {
+        let task = cx
+            .background_executor()
+            .spawn(async move { integrate::apply_site(site, want_present) });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            this.update(cx, |this, cx| {
+                let lang = this.settings.language.clone();
+                let msg = match res {
+                    Ok(()) => match (site, want_present) {
+                        (ShortcutSite::StartMenu, true) => t(&lang, "settings.flash_startmenu_added"),
+                        (ShortcutSite::StartMenu, false) => t(&lang, "settings.flash_startmenu_removed"),
+                        (ShortcutSite::Desktop, true) => t(&lang, "settings.flash_desktop_added"),
+                        (ShortcutSite::Desktop, false) => t(&lang, "settings.flash_desktop_removed"),
+                    },
+                    Err(_) => t(&lang, "settings.flash_shortcut_fail"),
+                };
+                this.refresh_shortcuts(cx);
+                this.flash(msg, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn add_all_shortcuts(&mut self, cx: &mut Context<Self>) {
+        let task = cx
+            .background_executor()
+            .spawn(async move { integrate::add_all() });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            this.update(cx, |this, cx| {
+                let lang = this.settings.language.clone();
+                let msg = match res {
+                    Ok(()) => t(&lang, "settings.flash_setup_added"),
+                    Err(_) => t(&lang, "settings.flash_shortcut_fail"),
+                };
+                this.refresh_shortcuts(cx);
+                this.flash(msg, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn dismiss_setup_hint(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.setup_hint_dismissed {
+            self.settings.setup_hint_dismissed = true;
+            self.settings.save();
+            cx.notify();
+        }
+    }
+
+    fn set_launcher_on(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.settings.launcher_enabled == on {
+            return;
+        }
+        self.settings.launcher_enabled = on;
+        cx.notify();
+        let saved = self.settings.clone();
+        let exp = Arc::clone(&self.expander);
+        let task = cx.background_executor().spawn(async move {
+            exp.set_launcher_enabled(on);
+            saved.save();
+        });
+        cx.spawn(async move |this, cx| {
+            task.await;
+            this.update(cx, |this, cx| {
+                let lang = this.settings.language.clone();
+                this.flash(t(&lang, "settings.launcher_flash"), cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn set_quiet_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.settings.quiet_enabled == on {
+            return;
+        }
+        self.settings.quiet_enabled = on;
+        cx.notify();
+        trigr_engine::quiet::set_quiet_enabled(on);
+        let saved = self.settings.clone();
+        let task = cx.background_executor().spawn(async move { saved.save() });
+        cx.spawn(async move |this, cx| {
+            task.await;
+            this.update(cx, |this, cx| {
+                let lang = this.settings.language.clone();
+                this.flash(t(&lang, "settings.quiet_flash"), cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn add_quiet_from_input(&mut self, _: &AddQuietApp, _: &mut Window, cx: &mut Context<Self>) {
+        self.add_quiet_from_input_box(cx);
+    }
+
+    fn on_quiet_pick_close(
+        &mut self,
+        _: &QuietPickClose,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quiet_pick_open {
+            self.quiet_pick_open = false;
+            self.quiet_pick_filter_focus = false;
+            self.reset_quiet_filter(cx);
+            self.quiet_pick_anchor = anchor_tracker();
+            cx.notify();
+        }
+    }
+
+    fn confirm_quiet_pick(
+        &mut self,
+        _: &QuietPickConfirm,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.quiet_pick_open {
+            return;
+        }
+        let query = self.quiet_pick_filter.read(cx).text().trim().to_string();
+        let Some(row) = filter_app_rows(&self.quiet_pick_rows, &query).into_iter().next() else {
+            return;
+        };
+        self.pick_quiet_app(&row.exe, cx);
+    }
+
+    fn reset_quiet_filter(&mut self, cx: &mut Context<Self>) {
+        self.quiet_pick_filter.update(cx, |e, cx| {
+            e.set_text("");
+            cx.notify();
+        });
+    }
+
+    fn pick_quiet_app(&mut self, exe: &str, cx: &mut Context<Self>) {
+        self.quiet_pick_open = false;
+        self.quiet_pick_filter_focus = false;
+        self.quiet_pick_anchor = anchor_tracker();
+        self.reset_quiet_filter(cx);
+        if exe.is_empty() {
+            cx.notify();
+            return;
+        }
+        self.add_quiet_app(exe.to_string(), cx);
+    }
+
+    fn toggle_quiet_picker(&mut self, cx: &mut Context<Self>) {
+        if self.quiet_pick_open {
+            self.quiet_pick_open = false;
+            self.quiet_pick_filter_focus = false;
+            self.quiet_pick_anchor = anchor_tracker();
+            self.reset_quiet_filter(cx);
+            cx.notify();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let (rows, hidden) = cx
+                .background_executor()
+                .spawn(async move {
+                    let scan = list_running_apps();
+                    let rows = scan
+                        .apps
+                        .iter()
+                        .map(|app| AppRow {
+                            exe: app.exe.clone(),
+                            title: app.title.clone(),
+                            icon_path: crate::app_icons::extract_app_icon(&app.path, &app.exe),
+                        })
+                        .collect();
+                    (rows, scan.hidden_quiet)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.quiet_pick_rows = rows;
+                this.quiet_pick_hidden = hidden;
+                this.quiet_pick_anchor = anchor_tracker();
+                this.quiet_pick_filter_focus = true;
+                this.quiet_pick_open = true;
+                this.reset_quiet_filter(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn add_quiet_from_input_box(&mut self, cx: &mut Context<Self>) {
+        let name = self.quiet_input.read(cx).text().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        self.quiet_input.update(cx, |e, cx| {
+            e.set_text("");
+            cx.notify();
+        });
+        self.add_quiet_app(name, cx);
+    }
+
+    fn add_quiet_app(&mut self, name: String, cx: &mut Context<Self>) {
+        let mut apps = self.settings.quiet_apps.clone();
+        apps.push(name);
+        self.commit_quiet_apps(apps, cx);
+    }
+
+    fn remove_quiet_app(&mut self, index: usize, cx: &mut Context<Self>) {
+        let mut apps = self.settings.quiet_apps.clone();
+        if index < apps.len() {
+            apps.remove(index);
+            self.commit_quiet_apps(apps, cx);
+        }
+    }
+
+    fn commit_quiet_apps(&mut self, apps: Vec<String>, cx: &mut Context<Self>) {
+        let normalized = trigr_engine::quiet::normalize_quiet_list(&apps);
+        if normalized == self.settings.quiet_apps {
+            return;
+        }
+        self.settings.quiet_apps = normalized.clone();
+        cx.notify();
+        trigr_engine::quiet::set_quiet_apps(&normalized);
+        let saved = self.settings.clone();
+        let task = cx.background_executor().spawn(async move { saved.save() });
+        cx.spawn(async move |this, cx| {
+            task.await;
+            this.update(cx, |this, cx| {
+                let lang = this.settings.language.clone();
+                this.flash(t(&lang, "settings.quiet_flash"), cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn setup_banner(&self, lang: &str, accent: u32, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        if self.settings.setup_hint_dismissed || self.shortcuts.start_menu {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.))
+                .w_full()
+                .px(px(12.))
+                .py(px(10.))
+                .rounded(RADIUS_MD)
+                .mb(GAP_SECTION)
+                .bg(rgb(mix_over(accent, 0.12, BG_CARD)))
+                .child(icon("Info", 15, accent))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(t(lang, "settings.setup_banner")),
+                )
+                .child(
+                    btn_pill_ic(
+                        "banner-add-shortcuts",
+                        &t(lang, "settings.setup_banner_add"),
+                        "Plus",
+                        accent,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.add_all_shortcuts(cx))),
+                )
+                .child(
+                    icon_btn_svg("banner-dismiss", "X", TEXT_MUTED, false)
+                        .on_click(cx.listener(|this, _, _, cx| this.dismiss_setup_hint(cx))),
+                )
+                .with_animation("setup-banner", fade_in(150), |el, delta| el.opacity(delta))
+                .into_any_element(),
+        )
+    }
+
+    fn shortcut_row(
+        &self,
+        site: ShortcutSite,
+        lang: &str,
+        accent: u32,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        let (present, title, desc) = match site {
+            ShortcutSite::StartMenu => (
+                self.shortcuts.start_menu,
+                t(lang, "settings.startmenu"),
+                t(lang, "settings.startmenu_desc"),
+            ),
+            ShortcutSite::Desktop => (
+                self.shortcuts.desktop,
+                t(lang, "settings.desktop"),
+                t(lang, "settings.desktop_desc"),
+            ),
+        };
+        let status = if present {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .text_sm()
+                .text_color(rgb(SUCCESS))
+                .child(icon("Check", 13, SUCCESS))
+                .child(t(lang, "settings.shortcut_present"))
+        } else {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .text_sm()
+                .text_color(rgb(TEXT_MUTED))
+                .child(icon("Minus", 13, TEXT_MUTED))
+                .child(t(lang, "settings.shortcut_missing"))
+        };
+        let action = if present {
+            btn_pill_ic(
+                SharedString::from(format!("shortcut-{site:?}-remove")),
+                &t(lang, "settings.shortcut_remove"),
+                "Trash",
+                accent,
+                true,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.set_shortcut(site, false, cx)))
+            .into_any_element()
+        } else {
+            btn_secondary_ic(
+                SharedString::from(format!("shortcut-{site:?}-add")),
+                &t(lang, "settings.shortcut_add"),
+                "Plus",
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.set_shortcut(site, true, cx)))
+            .into_any_element()
+        };
+        settings_row(
+            title,
+            desc,
+            None,
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .child(status)
+                .child(action),
+        )
+    }
+
     fn toggle_trigger(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(t) = self.triggers.iter().find(|t| t.id == id) {
             let new_enabled = !t.enabled;
@@ -2739,29 +3897,133 @@ impl TrigrApp {
         let text = form.text.read(cx).text().trim().to_string();
         let replacement = form.replacement.read(cx).text().to_string();
         let category = form.category.read(cx).text().trim().to_string();
-        let args_mode = form.args_mode;
+        let mode = form.mode;
+        let args_mode = mode == TriggerMode::Script;
         let vars = form.vars.clone();
-        if text.is_empty() || replacement.trim().is_empty() {
+        if text.is_empty() {
             return;
         }
-        match &form.id {
+        if mode != TriggerMode::Image && replacement.trim().is_empty() {
+            return;
+        }
+        let image_failure = match &form.id {
             Some(id) => {
-                self.manager
-                    .update_trigger(id.clone(), Some(text), Some(replacement), Some(category), Some(args_mode), None, Some(vars))
-                    .ok();
+                let updated = self
+                    .manager
+                    .update_trigger(
+                        id.clone(),
+                        Some(text),
+                        if mode == TriggerMode::Image {
+                            None
+                        } else {
+                            Some(replacement)
+                        },
+                        Some(category),
+                        Some(args_mode),
+                        None,
+                        Some(vars),
+                    )
+                    .is_ok();
+                if !updated {
+                    None
+                } else {
+                    self.apply_trigger_image(id, mode, cx)
+                }
             }
             None => {
-                self.manager
-                    .add_trigger(text, replacement, category, args_mode, vars)
+                let created = self
+                    .manager
+                    .add_trigger(
+                        text.clone(),
+                        replacement.clone(),
+                        category.clone(),
+                        args_mode,
+                        vars,
+                    )
                     .ok();
+                match created {
+                    Some(trigger) => self.apply_trigger_image(&trigger.id, mode, cx),
+                    None => None,
+                }
             }
-        }
+        };
         self.trigger_form = None;
         self.after_mutation(cx);
+        if let Some(failure_message) = image_failure {
+            self.flash(failure_message, cx);
+        }
+    }
+
+    fn apply_trigger_image(
+        &self,
+        trigger_id: &str,
+        mode: TriggerMode,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let form = self.trigger_form.as_ref()?;
+        let stored: Result<Option<String>, ()> = match mode {
+            TriggerMode::Image => match &form.pending_image {
+                Some((bytes, mime)) => {
+                    save_image_bytes(trigger_id, &bytes.clone(), mime)
+                        .map(|path| Some(path.to_string_lossy().to_string()))
+                }
+                None => {
+                    let path_text = form.image_path.read(cx).text().trim().to_string();
+                    if path_text.is_empty() {
+                        Ok(None)
+                    } else {
+                        copy_image_file(trigger_id, std::path::Path::new(&path_text))
+                            .map(|path| Some(path.to_string_lossy().to_string()))
+                    }
+                }
+            },
+            _ => Ok(None),
+        };
+        match stored {
+            Ok(path) => {
+                let _ = self
+                    .manager
+                    .set_trigger_image(trigger_id.to_string(), path);
+                None
+            }
+            Err(()) => Some(t(
+                &self.settings.language.clone(),
+                "trigger.image_save_failed",
+            )),
+        }
+    }
+
+    fn capture_clipboard_image(&mut self, cx: &mut Context<Self>) {
+        let lang = self.settings.language.clone();
+        let grabbed = cx.read_from_clipboard().and_then(|item| {
+            item.entries().iter().find_map(|entry| match entry {
+                gpui::ClipboardEntry::Image(image) => Some(image_mime(image.format).map(|mime| {
+                    (image.bytes.clone(), mime)
+                })),
+                _ => None,
+            })
+        });
+        let message = match grabbed {
+            Some(Some((bytes, mime))) => {
+                if let Some(form) = self.trigger_form.as_mut() {
+                    form.pending_image = Some((bytes, mime));
+                }
+                Ok(t(&lang, "trigger.image_captured"))
+            }
+            Some(None) => Err(t(&lang, "trigger.image_error_format")),
+            None => Err(t(&lang, "trigger.image_error_no_image")),
+        };
+        if let Some(form) = self.trigger_form.as_mut() {
+            form.image_message = Some(message);
+        }
+        cx.notify();
     }
 
     fn preview_trigger_form(&mut self, cx: &mut Context<Self>) {
         let Some(form) = self.trigger_form.as_ref() else { return };
+        if form.mode == TriggerMode::Image {
+            return;
+        }
         let text = form.text.read(cx).text().trim().to_string();
         let replacement = form.replacement.read(cx).text().to_string();
         let category = form.category.read(cx).text().trim().to_string();
@@ -2774,8 +4036,9 @@ impl TrigrApp {
             replacement,
             enabled: true,
             category,
-            args_mode: form.args_mode,
+            args_mode: form.mode == TriggerMode::Script,
             vars: form.vars.clone(),
+            image: None,
             created_at: String::new(),
             updated_at: String::new(),
         };
@@ -3097,6 +4360,26 @@ impl Render for TrigrApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.render_frame(window, cx)
     }
+}
+
+fn kbd_chips(chips: &[String]) -> gpui::Div {
+    let mut row = div().flex().flex_row().items_center().gap(px(4.));
+    for (i, chip) in chips.iter().enumerate() {
+        if i > 0 {
+            row = row.child(div().text_xs().text_color(rgb(TEXT_MUTED)).child("+"));
+        }
+        row = row.child(
+            div()
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(6.))
+                .bg(rgb(BG_TERTIARY))
+                .text_xs()
+                .text_color(rgb(TEXT_PRIMARY))
+                .child(chip.clone()),
+        );
+    }
+    row
 }
 
 fn settings_card(title: &str) -> gpui::Div {

@@ -2,6 +2,12 @@
 resolver = "3"
 members = ["engine", "desktop", "tools/icongen", "tools/trsign"]
 
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
 # gpui_platform 0.3.0 provides the platform bootstrapper:
 #   gpui_platform::application().run(|cx: &mut App| ...)
 

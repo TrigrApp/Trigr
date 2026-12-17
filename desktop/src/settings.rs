@@ -7,6 +7,22 @@ pub struct AppSettings {
     pub theme_color: String,
     pub font_size: u32,
     pub language: String,
+    #[serde(default)]
+    pub setup_hint_dismissed: bool,
+    #[serde(default)]
+    pub quiet_apps: Vec<String>,
+    #[serde(default = "default_true")]
+    pub quiet_enabled: bool,
+    #[serde(default = "default_true")]
+    pub launcher_enabled: bool,
+    #[serde(default)]
+    pub launcher_hotkey: String,
+    #[serde(default)]
+    pub best_streak: u32,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -16,6 +32,12 @@ impl Default for AppSettings {
             theme_color: "#8b5cf6".to_string(),
             font_size: 14,
             language: "en".to_string(),
+            setup_hint_dismissed: false,
+            quiet_apps: Vec::new(),
+            quiet_enabled: true,
+            launcher_enabled: true,
+            launcher_hotkey: String::new(),
+            best_streak: 0,
         }
     }
 }
@@ -43,5 +65,48 @@ impl AppSettings {
             }
             fs::write(path, content).ok();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_settings_files_get_launcher_and_quiet_defaults() {
+        let legacy = r##"
+        {
+            "ender_char": "!",
+            "theme_color": "#8b5cf6",
+            "font_size": 14,
+            "language": "en",
+            "setup_hint_dismissed": true
+        }
+        "##;
+        let parsed: AppSettings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.launcher_enabled, true);
+        assert_eq!(parsed.quiet_enabled, true);
+        assert!(parsed.quiet_apps.is_empty());
+        assert!(parsed.launcher_hotkey.is_empty());
+        assert_eq!(parsed.best_streak, 0);
+    }
+
+    #[test]
+    fn launcher_and_quiet_fields_roundtrip() {
+        let settings = AppSettings {
+            quiet_apps: vec!["notepad.exe".to_string(), "code.exe".to_string()],
+            quiet_enabled: false,
+            launcher_enabled: false,
+            launcher_hotkey: "Ctrl+Shift+K".to_string(),
+            best_streak: 27,
+            ..Default::default()
+        };
+        let content = serde_json::to_string_pretty(&settings).unwrap();
+        let reparsed: AppSettings = serde_json::from_str(&content).unwrap();
+        assert_eq!(reparsed.quiet_apps, settings.quiet_apps);
+        assert_eq!(reparsed.quiet_enabled, false);
+        assert_eq!(reparsed.launcher_enabled, false);
+        assert_eq!(reparsed.launcher_hotkey, "Ctrl+Shift+K");
+        assert_eq!(reparsed.best_streak, 27);
     }
 }

@@ -1,6 +1,7 @@
 use gpui::Window;
 use raw_window_handle::RawWindowHandle;
 use std::sync::mpsc;
+use std::sync::OnceLock;
 use tray_icon::{
     TrayIcon, TrayIconBuilder,
     menu::{Menu, MenuEvent, MenuItem},
@@ -9,30 +10,63 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     IsIconic, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOW,
 };
 
+use crate::i18n::t;
 use crate::tray_rgba::{TRAY_RGBA_32, TRAY_RGBA_64};
 
 pub enum TrayCommand {
     Show,
+    StartMenu,
     Quit,
 }
 
 pub type TraySender = mpsc::Sender<TrayCommand>;
 
-pub fn build_tray() -> Result<TrayIcon, Box<dyn std::error::Error>> {
+static LABEL_SYNC: OnceLock<mpsc::Sender<bool>> = OnceLock::new();
+
+pub fn init_label_sync(tx: mpsc::Sender<bool>) {
+    let _ = LABEL_SYNC.set(tx);
+}
+
+pub fn sync_start_menu_item(present: bool) {
+    if let Some(tx) = LABEL_SYNC.get() {
+        let _ = tx.send(present);
+    }
+}
+
+pub fn start_menu_label(present: bool, lang: &str) -> String {
+    if present {
+        t(lang, "tray.startmenu_remove")
+    } else {
+        t(lang, "tray.startmenu_add")
+    }
+}
+
+pub fn build_tray(
+    start_menu_present: bool,
+    lang: &str,
+) -> Result<(TrayIcon, MenuItem), Box<dyn std::error::Error>> {
     let menu = Menu::new();
-    let show_item = MenuItem::with_id("show", "Show trigr", true, None);
-    let quit_item = MenuItem::with_id("quit", "Quit trigr", true, None);
-    menu.append_items(&[&show_item, &quit_item])?;
+    let show_item = MenuItem::with_id("show", "Show Trigr", true, None);
+    let start_menu_item = MenuItem::with_id(
+        "start-menu",
+        start_menu_label(start_menu_present, lang),
+        true,
+        None,
+    );
+    let quit_item = MenuItem::with_id("quit", "Quit Trigr", true, None);
+    menu.append_items(&[&show_item, &start_menu_item, &quit_item])?;
 
     let icon = tray_icon::Icon::from_rgba(TRAY_RGBA_64.to_vec(), 64, 64)
         .or_else(|_| tray_icon::Icon::from_rgba(TRAY_RGBA_32.to_vec(), 32, 32))?;
 
-    Ok(TrayIconBuilder::new()
+    let tray = TrayIconBuilder::new()
         .with_id("trigr-tray")
         .with_menu(Box::new(menu))
-        .with_tooltip("trigr — text expander keeps running in the tray")
+        .with_tooltip("Trigr keeps running in the tray")
         .with_icon(icon)
-        .build()?)
+        .build()?;
+
+    Ok((tray, start_menu_item))
 }
 
 pub fn forward_menu_events(tx: TraySender) {
@@ -42,6 +76,9 @@ pub fn forward_menu_events(tx: TraySender) {
             match ev.id.0.as_str() {
                 "show" => {
                     let _ = tx.send(TrayCommand::Show);
+                }
+                "start-menu" => {
+                    let _ = tx.send(TrayCommand::StartMenu);
                 }
                 "quit" => {
                     let _ = tx.send(TrayCommand::Quit);

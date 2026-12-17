@@ -5371,6 +5371,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "tempfile",
  "tray-icon",
  "trigr-engine",
  "ureq",

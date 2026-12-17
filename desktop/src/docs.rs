@@ -113,6 +113,35 @@ pub const DOC_SECTIONS: &[DocSection] = &[
             DocCard { label: "Number match", tip: "Match numeric literals", code: "match 2 {\n  1 => \"one\",\n  2 => \"two\",\n  _ => \"many\"\n}" },
         ],
     },
+    DocSection {
+        title: "Rules",
+        content: "Rules are find and replace sets that rewrite text you already typed. Type your text, type the rule trigger, then press the ender: trigr deletes the scoped region and retypes it with every pair applied. Rules with the fire-without-ender switch on fire the moment the trigger completes, so the ender press is not needed; turn the switch off to require it. Nothing happens until one of those two moments, no matter where the trigger sits. Pairs run top to bottom, and a pair with an empty replacement deletes its find text everywhere. Nothing happens when no find text matches. Long rewrites are applied by selecting the real text in the target app and pasting the rewrite from the clipboard, so no Enter keystrokes are ever sent by trigr during a rule and your chat draft stays a draft; the clipboard contents are restored right after the paste. Pasted text counts as typed too: pressing Ctrl or Command+V drops whatever text is on the clipboard straight into the same typed buffer, line breaks and all, so a rule can rewrite a pasted link the same way it rewrites typed text. This assumes the caret sits at the end of what you typed, which is the usual chat or note flow; pasting mid-line leaves the pasted text before the caret, so only the text after it joins the rule's scope.",
+        note: "Scopes: this line goes back to the last newline, the whole paragraph to the last blank line, the last N typed characters to a fixed count, and all typed text takes everything since the last rewrite. The scope never cuts into the trigger itself, since the trigger is always deleted too. Pick a trigger that no trigger uses, because a matching trigger expands first. Copying an image or a file puts non-text data on the clipboard, and pastes like that leave your typed buffer untouched.",
+        cards: &[
+            DocCard {
+                label: "Fix a domain",
+                tip: "Swap every x.com for fixup.com in the line, fired by the ender press",
+                code: "name: Fix domain\ntrigger: .frx\nscope: line\npairs:\nx.com -> fixup.com\n\ntyped:\nI read x.com daily .frx\n\nresult:\nI read fixup.com daily",
+            },
+        ],
+    },
+    DocSection {
+        title: "Tab Stops",
+        content: "A plain replacement can hold $1 style stop tokens. Each token marks a gap you fill by hand: trigr types the text up to the first token, you type whatever belongs there, then Tab brings in the next part. The tokens never land in the output.",
+        note: "Tab types the remaining parts one at a time. Esc or Enter clears the leftover parts without typing them. Starting a new expansion or firing a rule also clears them.",
+        cards: &[
+            DocCard {
+                label: "Fill in a template",
+                tip: "Tab types each part in order",
+                code: "trigger: hi\nreplacement: Hello $1, welcome to $2\n\ntyped:\nhi\nHello (you type Sam) Tab\n, welcome to (you type ACME)\n\nresult:\nHello Sam, welcome to ACME",
+            },
+            DocCard {
+                label: "Skip the rest",
+                tip: "Esc or Enter clears what is left",
+                code: "trigger: meet\nreplacement: Meeting moved to $1. Reply if $2\n\ntype meet, the new time, Tab\npress Esc and the leftover part stays untyped",
+            },
+        ],
+    },
 ];
 
 pub const QUICK_EXAMPLES: &[(&str, &str)] = &[

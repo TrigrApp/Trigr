@@ -10,6 +10,7 @@ pub struct Trigger {
     pub category: String,
     pub args_mode: bool,
     pub vars: Vec<TriggerVar>,
+    pub image: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -138,6 +139,7 @@ impl TriggerManager {
             category,
             args_mode,
             vars,
+            image: None,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -192,6 +194,23 @@ impl TriggerManager {
             }
         }
         self.save_triggers()
+    }
+
+    pub fn set_trigger_image(&self, id: String, image: Option<String>) -> Result<Trigger, String> {
+        {
+            let mut triggers = self.triggers.write().map_err(|e| e.to_string())?;
+            let trigger = triggers
+                .iter_mut()
+                .find(|t| t.id == id)
+                .ok_or_else(|| "Trigger not found".to_string())?;
+            trigger.image = image;
+            trigger.updated_at = chrono::Utc::now().to_rfc3339();
+            Ok(trigger.clone())
+        }
+        .and_then(|trigger| {
+            self.save_triggers()?;
+            Ok(trigger)
+        })
     }
 
     pub fn get_enabled_triggers(&self) -> Vec<Trigger> {

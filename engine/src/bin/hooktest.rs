@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
-use trigr_engine::{Expander, PackageManager, TriggerManager};
+use trigr_engine::{Expander, PackageManager, RuleManager, TriggerManager};
 
 fn main() {
     let dir = std::env::var_os("TRIGR_DATA_DIR")
@@ -10,11 +10,12 @@ fn main() {
     println!("hooktest: data dir = {}", dir.display());
 
     let manager = TriggerManager::new(dir.clone());
+    let rule_mgr = RuleManager::new(dir.clone());
     let packages_dir =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../legacy/src-tauri/src/packages");
     let package_mgr = PackageManager::new(dir.clone(), packages_dir);
 
-    let expander = Expander::start(manager, package_mgr);
+    let expander = Expander::start(manager, package_mgr, rule_mgr);
     println!(
         "hooktest: engine armed (ender '{}'); waiting 45s for keystrokes...",
         expander.ender()

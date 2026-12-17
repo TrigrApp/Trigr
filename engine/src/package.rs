@@ -118,6 +118,7 @@ impl PackageManager {
             category: category.to_string(),
             args_mode: false,
             vars: vec![],
+            image: None,
             created_at: now.clone(),
             updated_at: now,
         }

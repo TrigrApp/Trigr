@@ -1,5 +1,5 @@
 use gpui::{
-    actions, anchored, canvas, deferred, div, ease_out_quint, fill, hsla, percentage, point,
+    actions, anchored, canvas, deferred, div, ease_out_quint, fill, hsla, img, percentage, point,
     prelude::*, pulsating_between, px, relative, rgb, rgba, svg, Anchor, Animation, AnimationExt,
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, Font, FontWeight,
@@ -491,10 +491,304 @@ pub fn search_shell(
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BadgeTone {
+    Accent,
+    Muted,
+}
+
+pub fn badge_label(count: usize) -> SharedString {
+    if count > 999 {
+        "999+".into()
+    } else {
+        count.to_string().into()
+    }
+}
+
+pub fn circular_badge(count: usize, tone: BadgeTone, accent: u32) -> gpui::Div {
+    let (bg, fg) = match tone {
+        BadgeTone::Accent => (accent, on_accent(accent)),
+        BadgeTone::Muted => (BG_TERTIARY, TEXT_MUTED),
+    };
+    div()
+        .min_w(px(18.))
+        .h(px(18.))
+        .pl(px(4.))
+        .pr(px(4.))
+        .flex()
+        .flex_row()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(rgb(bg))
+        .text_size(px(10.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(fg))
+        .child(badge_label(count))
+}
+
+pub fn contain_scroll(card: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    card.on_scroll(|_, _, cx| cx.stop_propagation())
+}
+
+pub fn search_compact(
+    edit: Entity<LineEditor>,
+    focused: bool,
+    accent: u32,
+) -> gpui::AnimationElement<gpui::Div> {
+    let base = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(7.))
+        .w_full()
+        .h(px(30.))
+        .px(px(10.))
+        .py(px(3.))
+        .rounded(px(7.))
+        .bg(rgb(INPUT_BG))
+        .border_1()
+        .text_color(rgb(TEXT_PRIMARY))
+        .child(icon("Search", 12, if focused { accent } else { TEXT_MUTED }))
+        .child(edit);
+    base.with_animation(
+        ElementId::NamedInteger("search-compact-ring".into(), focused as u64),
+        Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
+        move |el, delta| {
+            let t = if focused { delta } else { 1.0 - delta };
+            el.border_color(rgb(mix_over(accent, t, BORDER)))
+        },
+    )
+}
+
+#[derive(Clone)]
+pub struct AppRow {
+    pub exe: String,
+    pub title: String,
+    pub icon_path: Option<std::path::PathBuf>,
+}
+
+pub fn filter_app_rows(rows: &[AppRow], query: &str) -> Vec<AppRow> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return rows.to_vec();
+    }
+    rows.iter()
+        .filter(|row| {
+            row.exe.to_lowercase().contains(&q) || row.title.to_lowercase().contains(&q)
+        })
+        .cloned()
+        .collect()
+}
+
+fn app_icon_or_dot(icon_path: &Option<std::path::PathBuf>) -> gpui::AnyElement {
+    match icon_path
+        .as_ref()
+        .filter(|path| path.is_file())
+    {
+        Some(path) => div()
+            .w(px(16.))
+            .h(px(16.))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .child(img(path.clone()).size(px(16.)))
+            .into_any_element(),
+        None => div()
+            .w(px(16.))
+            .h(px(16.))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(rgb(BG_HOVER))
+            .child(icon("Terminal", 9, TEXT_MUTED))
+            .into_any_element(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn app_picker<V: 'static>(
+    id: &'static str,
+    trigger_label: String,
+    rows: Vec<AppRow>,
+    filter: &Entity<LineEditor>,
+    filter_focused: bool,
+    open: bool,
+    anchor: &AnchorTracker,
+    accent: u32,
+    hidden_note: Option<String>,
+    filter_note: String,
+    on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    on_pick: impl Fn(&mut V, &AppRow, &mut Window, &mut Context<V>) + Clone + 'static,
+    on_close: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    cx: &Context<V>,
+) -> gpui::Stateful<gpui::Div> {
+    let trigger = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.))
+        .pl(PAD_INPUT_X)
+        .pr(px(12.))
+        .py(PAD_INPUT_Y)
+        .min_h(EDITOR_MIN_H)
+        .min_w(px(220.))
+        .max_w(px(280.))
+        .rounded(RADIUS_MD)
+        .bg(rgb(INPUT_BG))
+        .border_1()
+        .text_color(rgb(TEXT_PRIMARY))
+        .cursor_pointer()
+        .child(icon(
+            "Search",
+            14,
+            if open { accent } else { TEXT_MUTED },
+        ))
+        .child(div().flex_1().min_w_0().truncate().child(trigger_label))
+        .child(icon("ChevronDown", 12, TEXT_MUTED))
+        .child(anchor_probe(anchor))
+        .on_click(cx.listener(move |this, _, window, cx| (on_toggle)(this, window, cx)));
+    let trigger = trigger.with_animation(
+        ElementId::NamedInteger(SharedString::from(format!("{id}-ring")), open as u64),
+        Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
+        move |el, delta| {
+            let t = if open { delta } else { 1.0 - delta };
+            el.border_color(rgb(mix_over(accent, t, BORDER)))
+        },
+    );
+
+    let card_w = anchor_of(anchor).map(|b| b.size.width).unwrap_or(px(220.));
+    let mut card = div()
+        .id(SharedString::from(format!("{id}-menu")))
+        .flex()
+        .flex_col()
+        .w(card_w)
+        .py(px(4.))
+        .rounded(RADIUS_MD)
+        .bg(rgb(BG_CARD))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .shadow_lg();
+    card = card.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.))
+            .px(px(10.))
+            .py(px(8.))
+            .pb(px(6.))
+            .child(icon(
+                "Search",
+                12,
+                if filter_focused { accent } else { TEXT_MUTED },
+            ))
+            .child((*filter).clone()),
+    );
+    let list = div()
+        .id(SharedString::from(format!("{id}-list")))
+        .flex()
+        .flex_col()
+        .max_h(px(280.))
+        .overflow_y_scroll()
+        .children(rows.iter().map(|app| {
+            let mut row = div()
+                .id(SharedString::from(format!("{id}-app-{}", app.exe)))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(7.))
+                .rounded(RADIUS_SM)
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(BG_HOVER)))
+                .child(app_icon_or_dot(&app.icon_path))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(app.exe.clone()),
+                );
+            if !app.title.is_empty() {
+                row = row.child(
+                    div()
+                        .flex_shrink_0()
+                        .max_w(px(160.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(TEXT_MUTED))
+                        .child(app.title.clone()),
+                );
+            }
+            row.on_click(cx.listener({
+                let app = app.clone();
+                let on_pick = on_pick.clone();
+                move |this, _, window, cx| (on_pick)(this, &app, window, cx)
+            }))
+        }));
+    let list = contain_scroll(list);
+    card = card.child(list);
+    if let Some(note) = hidden_note {
+        card = card.child(
+            div()
+                .px(px(12.))
+                .py(px(6.))
+                .text_xs()
+                .text_color(rgb(TEXT_MUTED))
+                .truncate()
+                .child(note),
+        );
+    }
+    let card = card
+        .child(
+            div()
+                .px(px(12.))
+                .py(px(6.))
+                .text_xs()
+                .when(rows.is_empty(), |el| {
+                    el.text_color(rgb(TEXT_SECONDARY)).child(filter_note.clone())
+                }),
+        )
+        .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
+            (on_close)(this, window, cx);
+        }))
+        .with_animation(
+            SharedString::from(format!("{id}-menu-fade")),
+            fade_in(130),
+            |el, delta| el.opacity(delta),
+        );
+
+    div()
+        .id(SharedString::from(format!("{id}-wrap")))
+        .flex()
+        .flex_col()
+        .child(trigger)
+        .when(open, |el| {
+            let anchored_card = match anchor_of(anchor) {
+                Some(bounds) => anchored()
+                    .anchor(Anchor::TopLeft)
+                    .attach(bounds, Anchor::BottomLeft)
+                    .snap_to_window_with_margin(px(8.)),
+                None => anchored()
+                    .anchor(Anchor::TopLeft)
+                    .snap_to_window_with_margin(px(8.)),
+            };
+            el.child(deferred(anchored_card.child(card)).priority(1))
+        })
+}
+
 pub fn page_root() -> gpui::Div {
     div().flex().flex_col().w_full().h_full().p(PAD_PAGE)
 }
-
 pub fn content_scroll(id: &'static str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -711,19 +1005,21 @@ pub fn category_combo<V: 'static>(
 }
 
 fn base_card(id: SharedString, w: Pixels) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex()
-        .flex_col()
-        .w(w)
-        .py(px(4.))
-        .max_h(px(220.))
-        .overflow_y_scroll()
-        .rounded(RADIUS_MD)
-        .bg(rgb(BG_CARD))
-        .border_1()
-        .border_color(rgb(BORDER))
-        .shadow_lg()
+    contain_scroll(
+        div()
+            .id(id)
+            .flex()
+            .flex_col()
+            .w(w)
+            .py(px(4.))
+            .max_h(px(220.))
+            .overflow_y_scroll()
+            .rounded(RADIUS_MD)
+            .bg(rgb(BG_CARD))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .shadow_lg(),
+    )
 }
 
 
@@ -878,6 +1174,7 @@ pub fn popup_select<V: 'static>(
     let card = card.on_mouse_down_out(cx.listener(move |this, _, window, cx| {
         (on_close)(this, window, cx);
     }));
+    let card = contain_scroll(card);
     let card = card.with_animation(
         SharedString::from(format!("{id}-menu-fade")),
         fade_in(130),
@@ -916,6 +1213,8 @@ pub struct LineEditor {
     /// today's single-run shaping untouched; enable only on code-facing
     /// editors (Script Runner code input).
     pub trill_highlight: bool,
+    pub font_px: Option<f32>,
+    pub line_h_px: Option<f32>,
     min_lines: usize,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -941,6 +1240,8 @@ impl LineEditor {
                 placeholder: placeholder.into(),
                 multiline,
                 trill_highlight: false,
+                font_px: None,
+                line_h_px: None,
                 min_lines,
                 selected_range: 0..0,
                 selection_reversed: false,
@@ -1577,7 +1878,7 @@ impl Element for EditElement {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let input = self.entity.read(cx);
         let n_lines = line_count(&input.content).max(input.min_lines.max(1));
-        let lh = window.line_height();
+        let lh = input.line_h_px.map(gpui::px).unwrap_or_else(|| window.line_height());
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = px(n_lines as f32 * lh.as_f32()).into();
@@ -1605,8 +1906,8 @@ impl Element for EditElement {
             (content.clone(), style.color)
         };
 
-        let font_size = style.font_size.to_pixels(window.rem_size());
-        let lh = window.line_height();
+        let font_size = input.font_px.map(gpui::px).unwrap_or_else(|| style.font_size.to_pixels(window.rem_size()));
+        let lh = input.line_h_px.map(gpui::px).unwrap_or_else(|| window.line_height());
 
         let lines: Vec<(usize, SharedString)> = split_lines(&display_text)
             .into_iter()
@@ -1706,7 +2007,12 @@ impl Element for EditElement {
         for quad in prepaint.selection.drain(..) {
             window.paint_quad(quad);
         }
-        let lh = window.line_height();
+        let lh = self
+            .entity
+            .read(cx)
+            .line_h_px
+            .map(gpui::px)
+            .unwrap_or_else(|| window.line_height());
         for (i, line) in prepaint.lines.iter().enumerate() {
             line.paint(
                 gpui::point(bounds.left(), bounds.top() + lh * i as f32),
@@ -1857,6 +2163,54 @@ mod tests {
         assert_eq!(lighten(0x000000), 0x404040);
         assert_eq!(lighten(0xffffff), 0xffffff);
         assert!(lighten(0x8b5cf6) > 0x8b5cf6);
+    }
+
+    #[test]
+    fn badge_labels_cap_long_counts() {
+        assert_eq!(badge_label(0), "0");
+        assert_eq!(badge_label(42), "42");
+        assert_eq!(badge_label(999), "999");
+        assert_eq!(badge_label(1200), "999+");
+    }
+}
+
+#[cfg(test)]
+mod app_filter_tests {
+    use super::*;
+
+    fn rows(exes: &[(&str, &str)]) -> Vec<AppRow> {
+        exes.iter()
+            .map(|(exe, title)| AppRow {
+                exe: exe.to_string(),
+                title: title.to_string(),
+                icon_path: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn empty_query_returns_every_row_in_order() {
+        let rows = rows(&[("code.exe", "Visual Studio Code"), ("notepad.exe", "Notepad")]);
+        assert_eq!(filter_app_rows(&rows, "").len(), 2);
+        assert_eq!(filter_app_rows(&rows, "   ").len(), 2);
+    }
+
+    #[test]
+    fn query_matches_exe_or_title_case_insensitively() {
+        let rows = rows(&[("code.exe", "Visual Studio Code"), ("notepad.exe", "Notepad")]);
+        let hits = filter_app_rows(&rows, "CODE");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].exe, "code.exe");
+        let by_title = filter_app_rows(&rows, "note Pad");
+        assert!(by_title.is_empty(), "substring matching never splits words");
+        let by_title = filter_app_rows(&rows, "notepad");
+        assert_eq!(by_title[0].title, "Notepad");
+    }
+
+    #[test]
+    fn unmatched_queries_filter_everything() {
+        let rows = rows(&[("code.exe", "Visual Studio Code")]);
+        assert!(filter_app_rows(&rows, "zzz").is_empty());
     }
 }
 
