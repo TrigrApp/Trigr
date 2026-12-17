@@ -1,5 +1,7 @@
 # Rust
 target/
+target-verify/
+target-test/
 
 # Node (website)
 node_modules/
